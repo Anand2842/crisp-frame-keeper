@@ -93,8 +93,11 @@ try {
         if (status === "SUBSCRIBED") { clearTimeout(timeout); resolve(); }
       });
   });
-  await api(administrator, `admin/tests/${id}/live`, "dashboard load");
   const attempts = await Promise.all(candidates.map((actor) => api(actor, `candidate/tests/${id}/start`, "attempt start", { acknowledged: true })));
+  for (let sample = 0; sample < 20; sample++) {
+    const dashboard = await api(administrator, `admin/tests/${id}/live`, "dashboard load");
+    assert.equal(dashboard.length, count);
+  }
   await Promise.all(candidates.map((actor, index) => api(actor,
     `candidate/attempts/${attempts[index].id}/activity`, "question navigation", { type: "question.viewed", questionId: questions[0] })));
   await Promise.all(candidates.map((actor, index) => {

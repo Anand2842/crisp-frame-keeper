@@ -74,11 +74,11 @@ The production Next.js build used the isolated Supabase stack on this Mac. One a
 
 | Operation | Local result | PRD target |
 | --- | ---: | ---: |
-| Live overview API snapshot | 54 ms, one sample | 2,500 ms P95 |
-| Question navigation activity | 311 ms P95 | 500 ms P95 |
-| Answer persistence | 288 ms P95 | 1,000 ms P95 |
-| Admin live update | 356 ms P95 | 2,000 ms P95 |
-| Submission acknowledgement | 457 ms P95 | 2,000 ms P95 |
-| Scoring all 200 submissions | 473 ms total | 10,000 ms |
+| Live overview API snapshot | 32 ms P95 across 20 snapshots | 2,500 ms P95 |
+| Question navigation activity | 304 ms P95 | 500 ms P95 |
+| Answer persistence | 308 ms P95 | 1,000 ms P95 |
+| Admin live update | 372 ms P95 | 2,000 ms P95 |
+| Submission acknowledgement | 482 ms P95 | 2,000 ms P95 |
+| Scoring all 200 submissions | 500 ms total | 10,000 ms |
 
 All 200 saved-answer events reached the subscriber and all 200 attempts were scored. The snapshot measurement covers the local API response. Hosted latency and production email delivery are pending.
