@@ -9,7 +9,7 @@ This checklist tracks the finalized PRD. A phase is complete after its implement
 | 3. Invitations and email | Verified locally · hosted sender pending | `assessment-platform` |
 | 4. Examination engine | Verified locally | `assessment-platform` |
 | 5. Live monitoring | Verified locally | `assessment-platform` |
-| 6. Scoring, results, and export | In progress | Pending |
+| 6. Scoring, results, and export | Verified locally · hosted notifications pending | `assessment-platform` |
 | 7. Hardening and launch | Pending | Pending |
 
 ## Phase 1 · Foundation
@@ -46,9 +46,10 @@ This checklist tracks the finalized PRD. A phase is complete after its implement
 
 ## Phase 6 · Scoring, results, and export
 
-- [x] Draft objective scoring, result publication, and CSV/XLSX export.
-- [ ] Build candidate results and administrator reporting. Verify confidentiality and retry-safe release.
-- [ ] Test Supabase Cron and result notification delivery. Push the phase.
+- [x] Implement objective scoring, result publication, and CSV/XLSX export.
+- [x] Verify pre-release confidentiality, scoring rules, CSV and Excel exports, and idempotent result notification.
+- [x] Verify local Cron maintenance and the queued notification pipeline. Push the phase.
+- [ ] Verify scheduled publication and notifications in a hosted environment.
 
 ## Phase 7 · Hardening and launch
 
