@@ -6,7 +6,7 @@ This checklist tracks the finalized PRD. A phase is complete after its implement
 | --- | --- | --- |
 | 1. Foundation | Verified locally | `assessment-platform` |
 | 2. Test and question management | Verified locally | `assessment-platform` |
-| 3. Invitations and email | In progress | Pending |
+| 3. Invitations and email | Verified locally · hosted sender pending | `assessment-platform` |
 | 4. Examination engine | In progress | Pending |
 | 5. Live monitoring | Pending | Pending |
 | 6. Scoring, results, and export | In progress | Pending |
@@ -28,9 +28,10 @@ This checklist tracks the finalized PRD. A phase is complete after its implement
 
 ## Phase 3 · Invitations and email
 
-- [x] Draft individual and bulk invitation APIs, link verification, and the email queue.
-- [ ] Build invitation screens and test permissions, CSV validation, expiry, revocation, and email retry.
-- [ ] Verify Resend with a configured test sender and push the phase.
+- [x] Implement individual and bulk invitations, passwordless link verification, and the email queue.
+- [x] Verify bulk CSV validation, duplicate handling, single-use links, revoked-link denial, and signed delivery events.
+- [x] Verify the local email inbox and push the phase.
+- [ ] Verify delivery and retry with a real Resend sender.
 
 ## Phase 4 · Examination engine
 
