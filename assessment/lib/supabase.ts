@@ -1,0 +1,108 @@
+import { cookies } from "next/headers";
+import { randomUUID } from "node:crypto";
+
+export type Profile = {
+  id: string; role: "admin" | "candidate"; full_name: string; email: string;
+  employee_id: string | null; department: string | null; designation: string | null;
+};
+type AuthTokens = { access_token: string; refresh_token: string; expires_in: number };
+type AuthUser = { id: string; email?: string; email_confirmed_at?: string };
+
+export class ApiError extends Error {
+  constructor(public code: string, public status: number, public details?: unknown) { super(code); }
+}
+
+export function setting(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new ApiError("SERVICE_NOT_CONFIGURED", 503);
+  return value;
+}
+
+async function request<T>(path: string, key: string, init: RequestInit, bearer?: string): Promise<T> {
+  const url = setting("SUPABASE_URL").replace(/\/$/, "");
+  const headers = new Headers(init.headers);
+  headers.set("apikey", key);
+  headers.set("Content-Type", "application/json");
+  if (bearer || !key.startsWith("sb_")) headers.set("Authorization", `Bearer ${bearer ?? key}`);
+  const response = await fetch(url + path, { ...init, headers, cache: "no-store", signal: AbortSignal.timeout(10000) });
+  const raw = await response.text();
+  let result: unknown;
+  try { result = raw ? JSON.parse(raw) : null; } catch { throw new ApiError("UPSTREAM_ERROR", 502); }
+  if (!response.ok) {
+    if (path.startsWith("/auth/") && [400, 401, 403, 404, 422].includes(response.status))
+      throw new ApiError("AUTH_INVALID", 401);
+    console.error("Supabase request failed", path, response.status, (result as { code?: string })?.code);
+    throw new ApiError("UPSTREAM_ERROR", 502);
+  }
+  return result as T;
+}
+
+export function auth<T>(path: string, body?: unknown, bearer?: string) {
+  return request<T>("/auth/v1/" + path, setting("SUPABASE_PUBLISHABLE_KEY"),
+    body === undefined ? { method: "GET" } : { method: "POST", body: JSON.stringify(body) }, bearer);
+}
+
+export function service<T>(path: string, body: unknown) {
+  return request<T>(path, setting("SUPABASE_SERVICE_ROLE_KEY"), { method: "POST", body: JSON.stringify(body) });
+}
+
+export async function rpc<T>(operation: string, payload: unknown) {
+  const result = await service<T & { error?: string }>("/rest/v1/rpc/assessment_" + operation, payload);
+  if (result?.error) {
+    const code = result.error;
+    throw new ApiError(code, ({ FORBIDDEN: 403, NOT_FOUND: 404, INVALID: 422, INCOMPLETE: 422 } as Record<string, number>)[code] ?? 409, result);
+  }
+  return result;
+}
+
+const secure = process.env.NODE_ENV === "production";
+const names = { access: "assessment_access", refresh: "assessment_refresh", device: "assessment_device" };
+const options = { path: "/", httpOnly: true, sameSite: "lax", secure } as const;
+
+async function setTokens(tokens: AuthTokens) {
+  const jar = await cookies();
+  jar.set(names.access, tokens.access_token, { ...options, maxAge: tokens.expires_in });
+  jar.set(names.refresh, tokens.refresh_token, { ...options, maxAge: 60 * 60 * 24 * 7 });
+}
+
+export async function session(allowRefresh = false) {
+  const jar = await cookies();
+  let access = jar.get(names.access)?.value;
+  let user = access ? await auth<AuthUser>("user", undefined, access).catch((error: unknown) => {
+    if (error instanceof ApiError && error.status === 401) return undefined;
+    throw error;
+  }) : undefined;
+  const refresh = jar.get(names.refresh)?.value;
+  if (!user && refresh && allowRefresh) {
+    const tokens = await auth<AuthTokens>("token?grant_type=refresh_token", { refresh_token: refresh });
+    await setTokens(tokens);
+    access = tokens.access_token;
+    user = await auth<AuthUser>("user", undefined, access);
+  }
+  if (!access || !user?.email || !user.email_confirmed_at) throw new ApiError("AUTH_REQUIRED", 401);
+  const profile = await rpc<Profile | null>("identity", { actor: user.id, verified_email: user.email.toLowerCase() });
+  if (!profile) throw new ApiError("FORBIDDEN", 403);
+  const device = jar.get(names.device)?.value;
+  if (!device || !/^[a-f0-9-]{36}$/.test(device)) throw new ApiError("AUTH_REQUIRED", 401);
+  return { access, profile, device };
+}
+
+export async function verify(token: string) {
+  const tokens = await auth<AuthTokens & { user: AuthUser }>("verify", { token_hash: token, type: "email" });
+  const user = tokens.user;
+  if (!user?.email || !user.email_confirmed_at) throw new ApiError("AUTH_INVALID", 401);
+  const profile = await rpc<Profile | null>("identity", { actor: user.id, verified_email: user.email.toLowerCase() });
+  if (!profile) throw new ApiError("AUTH_INVALID", 401);
+  await rpc("record_login", { actor: user.id });
+  const jar = await cookies();
+  if (!jar.get(names.device)) jar.set(names.device, randomUUID(), { ...options, maxAge: 60 * 60 * 24 * 7 });
+  await setTokens(tokens);
+  return profile;
+}
+
+export async function signOut() {
+  const jar = await cookies();
+  const bearer = jar.get(names.access)?.value;
+  if (bearer) await auth("logout?scope=local", {}, bearer).catch(() => undefined);
+  for (const name of [names.access, names.refresh]) jar.set(name, "", { ...options, maxAge: 0 });
+}

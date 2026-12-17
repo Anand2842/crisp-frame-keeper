@@ -1,0 +1,61 @@
+# Employee Aptitude Assessment Platform
+
+This checklist tracks the finalized PRD. A phase is complete after its implementation and acceptance checks pass. GitHub pushes are tracked separately.
+
+| Phase | Status | GitHub |
+| --- | --- | --- |
+| 1. Foundation | Verified locally | `assessment-platform` |
+| 2. Test and question management | In progress | Pending |
+| 3. Invitations and email | In progress | Pending |
+| 4. Examination engine | In progress | Pending |
+| 5. Live monitoring | Pending | Pending |
+| 6. Scoring, results, and export | In progress | Pending |
+| 7. Hardening and launch | Pending | Pending |
+
+## Phase 1 · Foundation
+
+- [x] Scaffold the standalone Next.js and TypeScript app under `assessment/`.
+- [x] Draft the standalone Supabase schema, grants, RLS, and protected API routes.
+- [x] Complete the sign-in screen and validate admin and candidate authentication boundaries.
+- [x] Install dependencies and pass type checking, the production build, Supabase schema checks, and the browser magic-link test.
+- [x] Push the foundation to the `assessment-platform` GitHub branch.
+
+## Phase 2 · Test and question management
+
+- [x] Draft APIs for test lifecycle, question management, CSV/XLSX import, and the question bank.
+- [ ] Build and test the administrator workflow through publication of a 40-question test.
+- [ ] Push the phase to GitHub.
+
+## Phase 3 · Invitations and email
+
+- [x] Draft individual and bulk invitation APIs, link verification, and the email queue.
+- [ ] Build invitation screens and test permissions, CSV validation, expiry, revocation, and email retry.
+- [ ] Verify Resend with a configured test sender and push the phase.
+
+## Phase 4 · Examination engine
+
+- [x] Draft database operations for authoritative timing, stable question order, versioned answers, and idempotent submission.
+- [ ] Build candidate instructions, both presentations, countdown, offline recovery, and submission.
+- [ ] Test refresh, reconnect, authorization, second-session blocking, and expiry. Push the phase.
+
+## Phase 5 · Live monitoring
+
+- [ ] Implement and test the live table, individual answers, activity, and reconnect recovery using Supabase Realtime.
+- [ ] Verify persisted answers drive updates and push the phase.
+
+## Phase 6 · Scoring, results, and export
+
+- [x] Draft objective scoring, result publication, and CSV/XLSX export.
+- [ ] Build candidate results and administrator reporting. Verify confidentiality and retry-safe release.
+- [ ] Test Supabase Cron and result notification delivery. Push the phase.
+
+## Phase 7 · Hardening and launch
+
+- [ ] Run browser, accessibility, authorization, and 200-candidate load tests.
+- [ ] Configure deployment, backups, monitoring, and operational alerts.
+- [ ] Verify the deployed workflow and push the release.
+
+## Verification log
+
+- Foundation passed on the isolated local Supabase project. SQL checks confirmed RLS and private data boundaries. Chrome verified admin sign-in, magic-link single use, unauthenticated access rejection, and cross-origin mutation rejection.
+- The standalone app uses a distinct GitHub branch so the connected Lovable branch does not receive the stack change automatically.

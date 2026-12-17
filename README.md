@@ -1,6 +1,8 @@
-# Crisp Frame Keeper
+# Employee Aptitude Assessment Platform
 
-Implement exactly the screenshot and nothing else
+The standalone Next.js application is in [assessment/](assessment/README.md). See [PROGRESS.md](PROGRESS.md) for phase verification and GitHub push status.
+
+## Original Lovable workspace
 
 This project was built with [Lovable](https://lovable.dev).
 
