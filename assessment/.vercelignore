@@ -1,0 +1,4 @@
+.env*
+.local-supabase/
+test-results/
+playwright-report/

@@ -1,5 +1,5 @@
 import { test, expect, type Browser, type Page, type APIRequestContext } from "@playwright/test";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { createClient } from "@supabase/supabase-js";
 
@@ -114,7 +114,7 @@ test("40-question one-by-one exam recovers offline and updates admin live", asyn
   const assessment = await makeTest(admin, "one", 40);
   const { page, context, attempt, email } = await startCandidate(browser, assessment.id, "one");
   await admin.getByRole("button", { name: "Live monitoring" }).click();
-  await admin.getByLabel("Assessment", { exact: true }).selectOption(assessment.id);
+  await admin.getByRole("combobox", { name: "Assessment", exact: true }).selectOption(assessment.id);
   await expect(admin.getByRole("status")).toHaveText("Live", { timeout: 15000 });
   await admin.getByRole("button", { name: "Candidate one" }).click();
   const baseline = await api<{ expiresAt: string }>(page, `candidate/attempts/${attempt}`);
@@ -183,4 +183,100 @@ test("all-at-once presentation and automatic deadline submission", async ({ brow
   expect(finalized.status).toBe("expired");
   expect(Object.keys(finalized.answers)).toHaveLength(1);
   await context.close();
+});
+
+test("administrators create and publish a 40-question draft from validated imports", async () => {
+  const title = "Question management " + tag;
+  await admin.getByRole("navigation", { name: "Administration" }).getByRole("button", { name: "Tests", exact: true }).click();
+  await admin.getByRole("button", { name: "Create test" }).click();
+  await admin.getByLabel("Test name").fill(title);
+  await admin.getByRole("button", { name: "Save settings" }).click();
+  await expect(admin.getByRole("heading", { name: title })).toBeVisible();
+  await admin.getByText("Import questions", { exact: true }).click();
+  const invalid = Buffer.from("text,type,options,correct\nMissing choice,single,A|B,9");
+  await admin.getByLabel("Import file").setInputFiles({ name: "invalid.csv", mimeType: "text/csv", buffer: invalid });
+  await admin.getByRole("button", { name: "Validate file" }).click();
+  await expect(admin.getByText(/Row 2 ·/)).toBeVisible();
+  const { default: writeXlsxFile } = await import("write-excel-file/node");
+  const data = await writeXlsxFile([["text", "type", "options", "correct"],
+    ...Array.from({ length: 40 }, (_, index) => [`Imported question ${index + 1}`, "single", "A|B|C|D", "2"])]).toBuffer();
+  await admin.getByLabel("Import file").setInputFiles({ name: "valid.xlsx",
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: data });
+  await admin.getByRole("button", { name: "Validate file" }).click();
+  await expect(admin.getByText("40 rows passed validation.")).toBeVisible();
+  await admin.getByRole("button", { name: "Import validated rows" }).click();
+  await expect(admin.getByText(/40 \/ 40 questions/)).toBeVisible();
+  await admin.getByText("Imported question 2", { exact: true }).click();
+  await admin.getByRole("button", { name: "Move up", exact: true }).click();
+  await expect(admin.locator("ol.list > li").first()).toContainText("Imported question 2");
+  await admin.getByRole("button", { name: "Publish test" }).click();
+  await expect(admin.locator(".pill").filter({ hasText: "published" })).toBeVisible();
+  await expect(admin.getByRole("button", { name: "Add question" })).toHaveCount(0);
+  await admin.getByRole("button", { name: "Duplicate test" }).click();
+  await expect(admin.getByRole("heading", { name: title + " (copy)" })).toBeVisible();
+});
+
+test("bulk invitations deduplicate and revocation survives a previously sent link", async ({ browser }) => {
+  const assessment = await makeTest(admin, "all", 1);
+  const revokedEmail = `revoked-${tag}@example.test`;
+  const csv = Buffer.from(`name,email,employeeId,department\nRevoked applicant,${revokedEmail},R-1,Operations\nOther applicant,other-${tag}@example.test,R-2,Finance`);
+  const upload = await admin.request.post("/api/v1/admin/invitations/import", { headers: { Origin: origin }, multipart: {
+    testId: assessment.id, file: { name: "invitations.csv", mimeType: "text/csv", buffer: csv },
+  } });
+  expect(upload.ok(), await upload.text()).toBeTruthy();
+  const rows = (await upload.json()).data as { id: string; email: string; queued: boolean }[];
+  expect(rows.filter((row) => row.queued)).toHaveLength(2);
+  await jobs(admin.request);
+  const inbox = await (await admin.request.get(sink + "/inbox?to=" + encodeURIComponent(revokedEmail))).json() as { id: string; text: string }[];
+  const webhookKey = process.env.RESEND_WEBHOOK_SECRET;
+  if (webhookKey) {
+    const event = "msg_" + randomUUID();
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const payload = JSON.stringify({ type: "email.delivered", data: { email_id: inbox[0]?.id } });
+    const signature = createHmac("sha256", Buffer.from(webhookKey.replace(/^whsec_/, ""), "base64"))
+      .update(event + "." + timestamp + "." + payload).digest("base64");
+    const headers = { "svix-id": event, "svix-timestamp": timestamp, "svix-signature": "v1," + signature,
+      "content-type": "application/json" };
+    const rejected = await admin.request.post("/api/v1/webhooks/resend", { headers: { ...headers, "svix-signature": "v1,bad" }, data: payload });
+    expect(rejected.status()).toBe(403);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const valid = await admin.request.post("/api/v1/webhooks/resend", { headers, data: payload });
+      expect(valid.ok(), await valid.text()).toBeTruthy();
+    }
+    expect(sql(`select status from assessment.test_invitations where id='${rows[0].id}'`)).toBe("delivered");
+    expect(sql(`select count(*) from assessment.notification_logs where event_id='${event}'`)).toBe("1");
+  }
+  const link = inbox[0]?.text.match(/http:\/\/localhost:3000\/confirm#token=[\w-]+/)?.[0];
+  expect(link).toBeTruthy();
+  const duplicate = await api<Array<{ queued: boolean }>>(admin, "admin/invitations", {
+    testId: assessment.id, candidates: [{ name: "Revoked applicant", email: revokedEmail.toUpperCase() }],
+  });
+  expect(duplicate[0].queued).toBe(false);
+  await api(admin, "admin/invitations/" + rows[0].id, {}, "DELETE");
+  const candidate = await browser.newPage();
+  await candidate.goto(link!);
+  await candidate.getByRole("button", { name: "Continue to Aptitude" }).click();
+  await expect(candidate.getByText("This sign-in link has expired or has already been used.")).toBeVisible();
+  await candidate.close();
+});
+
+test("question uploads are private and enforce image format", async ({ browser }) => {
+  const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMBAf8B9wAAAABJRU5ErkJggg==", "base64");
+  const uploaded = await admin.request.post("/api/v1/admin/media", {
+    headers: { Origin: origin },
+    multipart: { file: { name: "figure.png", mimeType: "image/png", buffer: bytes } },
+  });
+  expect(uploaded.ok(), await uploaded.text()).toBeTruthy();
+  const { url: asset } = (await uploaded.json()).data as { url: string };
+  const response = await admin.request.get(asset);
+  expect(response.status()).toBe(200);
+  expect(response.headers()["content-type"]).toBe("image/png");
+  const guest = await browser.newPage();
+  expect((await guest.request.get(asset)).status()).toBe(401);
+  await guest.close();
+  const invalid = await admin.request.post("/api/v1/admin/media", {
+    headers: { Origin: origin },
+    multipart: { file: { name: "not-an-image.png", mimeType: "image/png", buffer: Buffer.from("no") } },
+  });
+  expect(invalid.status()).toBe(422);
 });

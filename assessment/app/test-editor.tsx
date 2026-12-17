@@ -88,6 +88,8 @@ export function QuestionForm({ initial, onSave, onCancel }: {
   initial?: Question; onSave: (question: Question) => Promise<void>; onCancel: () => void;
 }) {
   const [type, setType] = useState<Question["type"]>(initial?.type ?? "single");
+  const [image, setImage] = useState(initial?.image ?? "");
+  const [uploading, setUploading] = useState(false);
   const [options, setOptions] = useState(() => initial?.options.length ? initial.options : Array.from({ length: 4 }, choice));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -99,7 +101,7 @@ export function QuestionForm({ initial, onSave, onCancel }: {
     setError("");
     try {
       await onSave({ text: field("text"), type, marks: Number(field("marks")), negative: Number(field("negative")),
-        image: field("image") || null, explanation: field("explanation"), difficulty: field("difficulty") as Question["difficulty"],
+        image: image || null, explanation: field("explanation"), difficulty: field("difficulty") as Question["difficulty"],
         topic: field("topic"), options: type === "number" ? [] : options,
         value: type === "number" && field("value") !== "" ? Number(field("value")) : null,
         tolerance: Number(field("tolerance")), partial: type === "multiple" && data.has("partial") });
@@ -122,7 +124,18 @@ export function QuestionForm({ initial, onSave, onCancel }: {
       <label>Topic<input name="topic" defaultValue={initial?.topic} maxLength={100} /></label>
       <label>Marks<input name="marks" type="number" defaultValue={initial?.marks ?? 1} min=".01" max={1000} step="any" required /></label>
       <label>Negative marks<input name="negative" type="number" defaultValue={initial?.negative ?? 0} min={0} max={1000} step="any" required /></label>
-      <label>Image URL<input name="image" type="url" defaultValue={initial?.image ?? ""} placeholder="https://" /></label>
+      <label>Image URL<input value={image} onChange={(event) => setImage(event.target.value)} placeholder="https://" /></label>
+      <label>Upload question image<input type="file" accept="image/png,image/jpeg,image/webp" disabled={uploading}
+        onChange={async (event) => {
+          const input = event.currentTarget.files?.[0];
+          if (!input) return;
+          const data = new FormData();
+          data.append("file", input);
+          setUploading(true); setError("");
+          try { setImage((await request<{ url: string }>("admin/media", { method: "POST", body: data })).url); }
+          catch (failure) { setError(message(failure)); }
+          finally { setUploading(false); }
+        }} /></label>
     </div>
     {type === "number" ? <div className="grid">
       <label>Correct value<input name="value" type="number" defaultValue={initial?.value ?? ""} step="any" required /></label>
@@ -144,7 +157,7 @@ export function QuestionForm({ initial, onSave, onCancel }: {
     </fieldset>}
     <label>Answer explanation<textarea name="explanation" defaultValue={initial?.explanation} maxLength={6000} /></label>
     {error && <p className="alert" role="alert">{error}</p>}
-    <div className="row"><button disabled={busy}>{busy ? "Saving…" : "Save question"}</button>
+    <div className="row"><button disabled={busy || uploading}>{uploading ? "Uploading…" : busy ? "Saving…" : "Save question"}</button>
       <button type="button" className="secondary" onClick={onCancel}>Cancel</button></div>
   </form>;
 }
@@ -270,6 +283,7 @@ export function TestEditor({ test, bank, onReload, onOpen }: {
             <p className="muted small">{item.type} · {item.difficulty} · {item.marks} marks</p>
             {item.type === "number" ? <p>Expected value {item.value} · Tolerance {item.tolerance}</p>
               : <ul>{item.options.map((option) => <li key={option.id}>{option.text}{option.correct ? " ✓" : ""}</li>)}</ul>}
+            {item.image && <img className="question-image" src={item.image} alt="Question illustration" />}
             {item.explanation && <p>{item.explanation}</p>}
             {editable && <div className="row">
               <button className="secondary" onClick={() => setQuestion(item)}>Edit</button>

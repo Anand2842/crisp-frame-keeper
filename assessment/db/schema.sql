@@ -353,7 +353,11 @@ end $$;
 
 create function public.assessment_record_login(actor uuid) returns void
 language sql security definer set search_path = pg_catalog
-as $$ insert into assessment.audit_logs(actor_id,action) values(actor,'auth.login') $$;
+as $$
+  insert into assessment.audit_logs(actor_id,action) values(actor,'auth.login');
+  insert into assessment.candidate_activity(candidate_id,event_type)
+    select id,'auth.login' from assessment.profiles where id=actor and role='candidate';
+$$;
 
 create function public.assessment_jobs(batch_size integer) returns setof assessment.email_jobs
 language sql security definer set search_path = pg_catalog as $$

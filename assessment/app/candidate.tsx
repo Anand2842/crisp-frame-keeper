@@ -352,6 +352,22 @@ function Exam({ attempt, profile, questions, onEnd }: {
   }, [visible, path, connection]);
 
   useEffect(() => {
+    if (attempt.test.mode !== "all") return;
+    const observer = new IntersectionObserver((records) => {
+      const first = records.filter((record) => record.isIntersecting)
+        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+      if (!first) return;
+      const position = questions.findIndex((q) => "question-" + q.id === first.target.id);
+      if (position >= 0) setIndex(position);
+    }, { rootMargin: "-12% 0px -62% 0px" });
+    for (const question of questions) {
+      const element = document.getElementById("question-" + question.id);
+      if (element) observer.observe(element);
+    }
+    return () => observer.disconnect();
+  }, [attempt.test.mode, questions]);
+
+  useEffect(() => {
     if (confirmation) dialog.current?.showModal();
     else dialog.current?.close();
   }, [confirmation]);
@@ -386,7 +402,7 @@ function Exam({ attempt, profile, questions, onEnd }: {
       {displayed.map((q) => {
         const position = questions.indexOf(q);
         const value = values[q.id]?.value;
-        return <fieldset className="card stack exam-question" key={q.id} id={"question-" + q.id} disabled={timeLeft <= 0 || busy || confirmation}>
+        return <fieldset className="card stack exam-question" key={q.id} id={"question-" + q.id} onFocus={() => setIndex(position)} disabled={timeLeft <= 0 || busy || confirmation}>
           <legend className="pill">Question {position + 1} of {total}</legend>
           <h2>{q.text}</h2>
           {q.image && <img className="question-image" src={q.image} alt="Question illustration" />}

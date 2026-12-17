@@ -30,7 +30,7 @@ export const configuration = z.object({
 
 export const question = z.object({
   type: z.enum(["single", "multiple", "number"]), text: text(6000).min(1),
-  image: z.url({ protocol: /^https$/ }).nullable(),
+  image: z.union([z.url({ protocol: /^https$/ }), z.string().regex(/^\/api\/v1\/media\/[\da-f-]{36}$/i)]).nullable(),
   explanation: text(6000), marks: z.number().positive().max(1000), negative: z.number().min(0).max(1000),
   difficulty: z.enum(["easy", "medium", "hard"]), topic: text(100),
   options: z.array(z.object({ id: uuid, text: text(1000).min(1), correct: z.boolean() })).max(12),

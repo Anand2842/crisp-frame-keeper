@@ -4,6 +4,8 @@ import { answer, activity, configuration, email, invite, question, release, uuid
 import { ApiError, rpc, session, setting, signOut, verify } from "../../../../lib/supabase";
 import { exportRows, importRows } from "../../../../lib/spreadsheets";
 import { processJobs, verifyCron } from "../../../../lib/jobs";
+import { readImage, uploadImage } from "../../../../lib/media";
+import { acceptDelivery } from "../../../../lib/delivery";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -40,9 +42,11 @@ async function body(request: Request) {
   catch { throw new ApiError("INVALID_JSON", 400); }
 }
 
-async function file(request: Request) {
+async function file(request: Request, maxBytes = 560_000) {
   if (!request.headers.get("Content-Type")?.startsWith("multipart/form-data")) throw new ApiError("INVALID_CONTENT_TYPE", 415);
-  if (Number(request.headers.get("Content-Length")) > 560_000) throw new ApiError("FILE_TOO_LARGE", 413);
+  const length = Number(request.headers.get("Content-Length"));
+  if (length > maxBytes) throw new ApiError("FILE_TOO_LARGE", 413);
+  if (!length) throw new ApiError("CONTENT_LENGTH_REQUIRED", 411);
   const data = await request.formData();
   const upload = data.get("file");
   if (!(upload instanceof File)) throw new ApiError("INVALID_FILE", 422);
@@ -83,8 +87,16 @@ async function handle(request: Request, { params }: Params): Promise<Response> {
       verifyCron(request.headers.get("Authorization"));
       return json(await processJobs());
     }
+    if (area === "webhooks" && endpoint === "resend" && method === "POST") return json(await acceptDelivery(request));
     if (method !== "GET" && request.headers.get("Origin") !== new URL(setting("APP_ORIGIN")).origin)
       throw new ApiError("BAD_ORIGIN", 403);
+    if (area === "media" && method === "GET" && segments.length === 1) {
+      return await readImage((await session()).profile.id, uuid.parse(segments[0]));
+    }
+    if (area === "admin" && endpoint === "media" && method === "POST") {
+      if ((await session()).profile.role !== "admin") throw new ApiError("FORBIDDEN", 403);
+      return json(await uploadImage((await file(request, 2_020_000)).upload), 201);
+    }
     if (area === "auth") {
       if (endpoint === "request-link" && method === "POST") {
         const target = z.object({ email }).parse(await body(request));
@@ -114,7 +126,7 @@ async function handle(request: Request, { params }: Params): Promise<Response> {
     if (area !== "admin" && area !== "candidate") throw new ApiError("NOT_FOUND", 404);
     const action = routes[area].get(method + " " + segments.map((segment) => uuid.safeParse(segment).success ? "*" : segment).join("/"));
     if (!action) throw new ApiError("NOT_FOUND", 404);
-    const { profile, device } = await session();
+    const { profile, device } = await session(false, area === "candidate");
     if (profile.role !== area) throw new ApiError("FORBIDDEN", 403);
     const base = { actor: profile.id, action, target: segments[1] && uuid.safeParse(segments[1]).success ? segments[1] : null };
     let target = base.target;
@@ -155,7 +167,7 @@ async function handle(request: Request, { params }: Params): Promise<Response> {
       payload = await importRows(upload, action === "invite_import" ? "invitations" : "questions");
       if (data.get("preview") === "true") return json(payload);
     }
-    if (action === "export") return report(profile.id, uuid.parse(target), url.searchParams.get("format") ?? "csv");
+    if (action === "export") return await report(profile.id, uuid.parse(target), url.searchParams.get("format") ?? "csv");
     return json(await rpc("admin", { ...base, target, action: action === "invite_import" ? "invite" : action, payload }));
   } catch (error) {
     if (error instanceof z.ZodError) return Response.json({ error: { code: "INVALID", details: error.issues } }, { status: 422, headers });

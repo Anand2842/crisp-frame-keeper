@@ -58,6 +58,22 @@ export async function rpc<T>(operation: string, payload: unknown) {
 const secure = process.env.NODE_ENV === "production";
 const names = { access: "assessment_access", refresh: "assessment_refresh", device: "assessment_device" };
 const options = { path: "/", httpOnly: true, sameSite: "lax", secure } as const;
+const candidateIdentity = new Map<string, { profile: Profile; until: number }>();
+
+function cacheCandidate(token: string, profile: Profile) {
+  if (profile.role !== "candidate") return;
+  const encoded = token.split(".")[1];
+  if (!encoded) return;
+  try {
+    const { exp } = JSON.parse(Buffer.from(encoded, "base64url").toString()) as { exp: number };
+    if (!Number.isFinite(exp)) return;
+    candidateIdentity.delete(token);
+    if (candidateIdentity.size >= 1500) candidateIdentity.delete(candidateIdentity.keys().next().value!);
+    candidateIdentity.set(token, { profile, until: Math.min(exp * 1000, Date.now() + 30_000) });
+  } catch {
+    // Auth still verifies uncacheable tokens at the provider.
+  }
+}
 
 async function setTokens(tokens: AuthTokens) {
   const jar = await cookies();
@@ -65,9 +81,16 @@ async function setTokens(tokens: AuthTokens) {
   jar.set(names.refresh, tokens.refresh_token, { ...options, maxAge: 60 * 60 * 24 * 7 });
 }
 
-export async function session(allowRefresh = false) {
+export async function session(allowRefresh = false, candidateOnly = false) {
   const jar = await cookies();
   let access = jar.get(names.access)?.value;
+  const device = jar.get(names.device)?.value;
+  if (!device || !/^[a-f0-9-]{36}$/.test(device)) throw new ApiError("AUTH_REQUIRED", 401);
+  // Candidate RPCs still check the current account, attempt ownership, and browser session on every request.
+  if (candidateOnly && access) {
+    const cached = candidateIdentity.get(access);
+    if (cached && cached.until > Date.now()) return { access, profile: cached.profile, device };
+  }
   let user = access ? await auth<AuthUser>("user", undefined, access).catch((error: unknown) => {
     if (error instanceof ApiError && error.status === 401) return undefined;
     throw error;
@@ -82,8 +105,7 @@ export async function session(allowRefresh = false) {
   if (!access || !user?.email || !user.email_confirmed_at) throw new ApiError("AUTH_REQUIRED", 401);
   const profile = await rpc<Profile | null>("identity", { actor: user.id, verified_email: user.email.toLowerCase() });
   if (!profile) throw new ApiError("FORBIDDEN", 403);
-  const device = jar.get(names.device)?.value;
-  if (!device || !/^[a-f0-9-]{36}$/.test(device)) throw new ApiError("AUTH_REQUIRED", 401);
+  cacheCandidate(access, profile);
   return { access, profile, device };
 }
 
@@ -103,6 +125,9 @@ export async function verify(token: string) {
 export async function signOut() {
   const jar = await cookies();
   const bearer = jar.get(names.access)?.value;
-  if (bearer) await auth("logout?scope=local", {}, bearer).catch(() => undefined);
+  if (bearer) {
+    candidateIdentity.delete(bearer);
+    await auth("logout?scope=local", {}, bearer).catch(() => undefined);
+  }
   for (const name of [names.access, names.refresh]) jar.set(name, "", { ...options, maxAge: 0 });
 }

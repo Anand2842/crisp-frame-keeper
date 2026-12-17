@@ -13,6 +13,7 @@ type Individual = {
 };
 type Activity = { id: string; event_type: string; question_id: string | null; created_at: string };
 type RealtimeSession = { token: string; url: string; key: string };
+let realtimeClient: ReturnType<typeof createClient> | undefined;
 const statuses = ["All candidates", "Not started", "Active", "Disconnected", "Submitted", "Expired"] as const;
 
 export function formatRemaining(time: number) {
@@ -97,7 +98,7 @@ export function Live({ testId }: { testId: string }) {
       try {
         const config = await request<RealtimeSession>("auth/realtime");
         if (stopped) return;
-        const supabase = createClient(config.url, config.key, { auth: { persistSession: false, autoRefreshToken: false } });
+        const supabase = realtimeClient ??= createClient(config.url, config.key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
         await supabase.realtime.setAuth(config.token);
         if (stopped) return;
         const channel = supabase.channel("assessment:" + testId)

@@ -5,7 +5,7 @@ This checklist tracks the finalized PRD. A phase is complete after its implement
 | Phase | Status | GitHub |
 | --- | --- | --- |
 | 1. Foundation | Verified locally | `assessment-platform` |
-| 2. Test and question management | In progress | Pending |
+| 2. Test and question management | Verified locally | `assessment-platform` |
 | 3. Invitations and email | In progress | Pending |
 | 4. Examination engine | In progress | Pending |
 | 5. Live monitoring | Pending | Pending |
@@ -22,9 +22,9 @@ This checklist tracks the finalized PRD. A phase is complete after its implement
 
 ## Phase 2 · Test and question management
 
-- [x] Draft APIs for test lifecycle, question management, CSV/XLSX import, and the question bank.
-- [ ] Build and test the administrator workflow through publication of a 40-question test.
-- [ ] Push the phase to GitHub.
+- [x] Implement the test lifecycle, question bank, ordering, and validated CSV/XLSX import.
+- [x] Create, import, reorder, publish, and duplicate a 40-question test in Chrome. Verify private image upload.
+- [x] Push the phase to GitHub.
 
 ## Phase 3 · Invitations and email
 

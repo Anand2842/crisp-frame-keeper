@@ -2,12 +2,14 @@
   "name": "employee-aptitude-assessment",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:load": "node test/load.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

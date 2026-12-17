@@ -58,7 +58,7 @@ export function Admin() {
   return <main className="wrap admin-layout">
     <aside className="admin-nav"><nav aria-label="Administration">
       {pages.map((name) => <button key={name} className="nav-item" aria-current={page === name ? "page" : undefined}
-        onClick={() => { setPage(name); setError(""); }}>{name}</button>)}
+        onClick={() => { setPage(name); setError(""); if (name === "Live monitoring") void reload(); }}>{name}</button>)}
     </nav></aside>
     <div className="stack">
       <header className="section-heading row between"><div className="stack compact"><p className="eyebrow">Administration</p><h1>{page}</h1></div>
