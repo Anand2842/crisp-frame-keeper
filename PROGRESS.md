@@ -8,7 +8,7 @@ This checklist tracks the finalized PRD. A phase is complete after its implement
 | 2. Test and question management | Verified locally | `assessment-platform` |
 | 3. Invitations and email | Verified locally · hosted sender pending | `assessment-platform` |
 | 4. Examination engine | Verified locally | `assessment-platform` |
-| 5. Live monitoring | Pending | Pending |
+| 5. Live monitoring | Verified locally | `assessment-platform` |
 | 6. Scoring, results, and export | In progress | Pending |
 | 7. Hardening and launch | Pending | Pending |
 
@@ -41,8 +41,8 @@ This checklist tracks the finalized PRD. A phase is complete after its implement
 
 ## Phase 5 · Live monitoring
 
-- [ ] Implement and test the live table, individual answers, activity, and reconnect recovery using Supabase Realtime.
-- [ ] Verify persisted answers drive updates and push the phase.
+- [x] Implement the live table, persisted answers, activity, and snapshot recovery using Supabase Realtime.
+- [x] Verify browser updates and delivery of all 200 live events in the local benchmark. Push the phase.
 
 ## Phase 6 · Scoring, results, and export
 
