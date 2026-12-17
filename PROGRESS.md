@@ -7,7 +7,7 @@ This checklist tracks the finalized PRD. A phase is complete after its implement
 | 1. Foundation | Verified locally | `assessment-platform` |
 | 2. Test and question management | Verified locally | `assessment-platform` |
 | 3. Invitations and email | Verified locally · hosted sender pending | `assessment-platform` |
-| 4. Examination engine | In progress | Pending |
+| 4. Examination engine | Verified locally | `assessment-platform` |
 | 5. Live monitoring | Pending | Pending |
 | 6. Scoring, results, and export | In progress | Pending |
 | 7. Hardening and launch | Pending | Pending |
@@ -35,9 +35,9 @@ This checklist tracks the finalized PRD. A phase is complete after its implement
 
 ## Phase 4 · Examination engine
 
-- [x] Draft database operations for authoritative timing, stable question order, versioned answers, and idempotent submission.
-- [ ] Build candidate instructions, both presentations, countdown, offline recovery, and submission.
-- [ ] Test refresh, reconnect, authorization, second-session blocking, and expiry. Push the phase.
+- [x] Implement database operations for authoritative timing, stable question order, versioned answers, and idempotent submission.
+- [x] Build candidate instructions, both presentations, countdown, offline recovery, and submission.
+- [x] Verify refresh, offline recovery, authorization, stale-write protection, second-session blocking, and expiry. Push the phase.
 
 ## Phase 5 · Live monitoring
 
