@@ -1,6 +1,7 @@
 import { test, expect, type Browser, type Page, type APIRequestContext } from "@playwright/test";
 import { createHmac, randomUUID } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { createClient } from "@supabase/supabase-js";
 
 const origin = "http://localhost:3000";
@@ -122,15 +123,30 @@ test("40-question one-by-one exam recovers offline and updates admin live", asyn
   expect(safe).toHaveLength(40);
   expect(JSON.stringify(safe)).not.toContain("Explanation");
   expect(safe[0].options.every((option) => option.correct === undefined)).toBe(true);
-  await page.getByRole("radio", { name: "Yes", exact: true }).check();
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  try {
+    await admin.context().setOffline(true);
+    await expect(admin.getByRole("status").filter({ hasText: "Offline" })).toBeVisible();
+    await page.getByRole("radio", { name: "Yes", exact: true }).check();
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  } finally { await admin.context().setOffline(false); }
+  await expect(admin.getByRole("status").filter({ hasText: "Live" })).toBeVisible();
   await expect(admin.getByRole("region", { name: "Individual candidate monitoring" }).getByRole("cell", { name: "Yes", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith(`/attempts/${attempt}/activity`)
+      && response.request().postDataJSON()?.type === "question.viewed" && response.ok()),
+    page.getByRole("button", { name: "Next", exact: true }).click(),
+  ]);
   await context.setOffline(true);
+  sql(`update assessment.test_attempts set last_activity=now()-interval '46 seconds' where id='${attempt}'`);
+  await jobs(admin.request);
+  const row = admin.getByRole("row").filter({ hasText: "Candidate one" });
+  await expect(row.getByText("Disconnected", { exact: true })).toBeVisible();
   await page.getByRole("radio", { name: "No", exact: true }).check();
   await expect(page.getByText("Waiting for connection")).toBeVisible();
   await context.setOffline(false);
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(row.getByText("Active", { exact: true })).toBeVisible();
+  await expect(admin.getByText(/attempt reconnected/)).toBeVisible();
   await page.reload();
   await page.getByRole("button", { name: "Resume assessment" }).click();
   await expect(page.getByRole("radio", { name: "No", exact: true })).toBeChecked();
@@ -183,6 +199,51 @@ test("all-at-once presentation and automatic deadline submission", async ({ brow
   expect(finalized.status).toBe("expired");
   expect(Object.keys(finalized.answers)).toHaveLength(1);
   await context.close();
+});
+
+test("start retries remain responsive during finalization and staggered release preserves exam availability", async ({ browser }) => {
+  const assessment = await makeTest(admin, "one", 2);
+  const first = await startCandidate(browser, assessment.id, "early");
+  const transaction = spawn("psql", [database, "-v", "ON_ERROR_STOP=1", "-Atq"], { stdio: ["pipe", "pipe", "inherit"] });
+  const exited = once(transaction, "close");
+  try {
+    const locked = Promise.race([once(transaction.stdout, "data"), exited.then(() => { throw new Error("Attempt lock closed"); })]);
+    transaction.stdin.write(`begin; select 'locked' from assessment.test_attempts where id='${first.attempt}' for update;\n`);
+    expect(String((await locked)[0]).trim()).toBe("locked");
+    const retry = await first.page.request.post(`/api/v1/candidate/tests/${assessment.id}/start`, {
+      headers: { Origin: origin }, data: { acknowledged: true }, timeout: 4000,
+    });
+    expect(retry.ok(), await retry.text()).toBeTruthy();
+    expect((await retry.json()).data.id).toBe(first.attempt);
+  } finally {
+    transaction.stdin.end("rollback;\n");
+    await exited;
+  }
+  await api(first.page, `candidate/attempts/${first.attempt}/submit`, {});
+  await api(admin, `admin/tests/${assessment.id}/publish-results`, {});
+  expect((await first.page.request.get(`/api/v1/candidate/results/${first.attempt}`)).status()).toBe(200);
+  const late = await startCandidate(browser, assessment.id, "late");
+  expect((await late.page.request.get(`/api/v1/candidate/results/${late.attempt}`)).status()).toBe(404);
+  await late.context.close();
+  await first.context.close();
+});
+
+test("monitoring and reports include candidates beyond the first API page", async () => {
+  const assessment = await makeTest(admin, "one", 1);
+  sql(`insert into assessment.test_invitations(test_id,email,full_name)
+    select '${assessment.id}', 'cohort-${tag}-' || n || '@example.test', 'Cohort candidate ' || lpad(n::text,4,'0')
+    from generate_series(1,510) n`);
+  try {
+    const summary = await api<{ pendingInvitations: number }>(admin, "admin/overview");
+    expect(summary.pendingInvitations).toBeGreaterThanOrEqual(510);
+    await admin.getByRole("button", { name: "Live monitoring", exact: true }).click();
+    await admin.getByRole("combobox", { name: "Assessment", exact: true }).selectOption(assessment.id);
+    await expect(admin.getByRole("cell", { name: "Cohort candidate 0510", exact: true })).toBeVisible();
+    await admin.getByRole("button", { name: "Results", exact: true }).click();
+    await expect(admin.getByRole("cell", { name: "Cohort candidate 0510", exact: true })).toBeVisible();
+  } finally {
+    sql(`delete from assessment.test_invitations where test_id='${assessment.id}' and email like 'cohort-${tag}-%@example.test'`);
+  }
 });
 
 test("administrators create and publish a 40-question draft from validated imports", async () => {

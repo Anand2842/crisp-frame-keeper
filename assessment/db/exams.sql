@@ -1,5 +1,5 @@
 begin;
-create function public.assessment_candidate(actor uuid, device uuid, action text, target uuid, payload jsonb)
+create or replace function public.assessment_candidate(actor uuid, device uuid, action text, target uuid, payload jsonb)
 returns jsonb language plpgsql security definer set search_path = pg_catalog as $$
 declare
   person assessment.profiles; a assessment.test_attempts; t assessment.tests; i assessment.test_invitations;
@@ -22,7 +22,8 @@ begin
     select * into i from assessment.test_invitations where test_id=target and candidate_id=actor and revoked_at is null for update;
     if not found then return '{"error":"NOT_FOUND"}'; end if;
     if action = 'instructions' then return t.configuration; end if;
-    select * into a from assessment.test_attempts where invitation_id=i.id for update;
+    -- Finalization already holds the attempt lock when it updates the invitation.
+    select * into a from assessment.test_attempts where invitation_id=i.id;
     if found then
       if a.status='in_progress' and a.session_id<>device then return '{"error":"SESSION_CONFLICT"}'; end if;
       return jsonb_build_object('id',a.id);
@@ -30,7 +31,6 @@ begin
     now_at := clock_timestamp();
     if t.status <> 'published' or now_at < (t.configuration->>'startsAt')::timestamptz
         or now_at >= (t.configuration->>'endsAt')::timestamptz
-        or exists(select 1 from assessment.result_publications r where r.test_id=t.id and published_at is not null)
         or not coalesce((payload->>'acknowledged')::boolean,false) then return '{"error":"UNAVAILABLE"}'; end if;
     select jsonb_agg(
       question || jsonb_build_object('id', qq.id, 'options', case when t.configuration->>'randomization'='questions_options'
@@ -127,7 +127,7 @@ begin
   return jsonb_build_object('version',version_number,'savedAt',now_at);
 end $$;
 
-create function public.assessment_results(actor uuid) returns jsonb
+create or replace function public.assessment_results(actor uuid) returns jsonb
 language sql security definer set search_path = pg_catalog as $$
   select coalesce(jsonb_agg(jsonb_build_object('id',a.id,'title',a.configuration_snapshot->>'title','publishedAt',r.published_at)
     order by r.published_at desc),'[]')

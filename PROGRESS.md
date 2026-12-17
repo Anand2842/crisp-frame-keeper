@@ -66,7 +66,7 @@ This checklist tracks the finalized PRD. A phase is complete after its implement
 - Seven browser workflows passed in each of Chrome, Firefox, and WebKit, including mobile-width keyboard sign-in. Seven unit tests and the PostgreSQL authorization and scoring assertions passed.
 - The production build and type check passed. The dependency audit reported zero known vulnerabilities at verification time.
 - The dedicated local Auth project rejected public sign-up and accepted administrator-led magic-link creation. Local Cron retried a failed send and delivered the demonstration invitation.
-- A PostgreSQL custom-format backup was archived locally and 12 test records were restored into a disposable database. The restore covered the test table.
+- The launch recovery drill restored 44 tests, 21 attempts, 27 saved answers, and 55 Auth user records into a disposable database. All seven private image objects were separately restored and matched their original SHA-256 hashes.
 
 ### Local 200-candidate benchmark
 
@@ -74,11 +74,24 @@ The production Next.js build used the isolated Supabase stack on this Mac. One a
 
 | Operation | Local result | PRD target |
 | --- | ---: | ---: |
-| Live overview API snapshot | 32 ms P95 across 20 snapshots | 2,500 ms P95 |
-| Question navigation activity | 304 ms P95 | 500 ms P95 |
+| Live overview API snapshot | 25 ms P95 across 20 snapshots | 2,500 ms P95 |
+| Question navigation activity | 301 ms P95 | 500 ms P95 |
 | Answer persistence | 308 ms P95 | 1,000 ms P95 |
-| Admin live update | 372 ms P95 | 2,000 ms P95 |
-| Submission acknowledgement | 482 ms P95 | 2,000 ms P95 |
-| Scoring all 200 submissions | 500 ms total | 10,000 ms |
+| Admin live update | 393 ms P95 | 2,000 ms P95 |
+| Submission acknowledgement | 433 ms P95 | 2,000 ms P95 |
+| Scoring all 200 submissions | 446 ms total | 10,000 ms |
 
 All 200 saved-answer events reached the subscriber and all 200 attempts were scored. The snapshot measurement covers the local API response. Hosted latency and production email delivery are pending.
+
+### Launch hardening follow-up
+
+- Nine browser workflows passed in each of Chrome, Firefox, and WebKit. Eleven unit tests, PostgreSQL authorization and scoring tests, the production build, and the dependency audit passed.
+- A repeated start request remained responsive while the attempt row was locked. A staggered result release left the examination open to later candidates within its availability window.
+- The administrator recovered the persisted answer snapshot after reconnecting, then received disconnected and reconnected candidate events. Live monitoring and results each reached candidate 510 beyond the initial API page.
+- The email worker claims jobs individually within its execution deadline. Cron health now verifies actual worker HTTP responses. The health check reported an inactive worker in a rollback-only test.
+- Upload, JSON, and webhook bodies are bounded while being read. Multipart uploads also work without a declared content length.
+
+### Hosted launch gate
+
+- The only signed-in Vercel team is on Hobby. An approved commercial-use team is pending.
+- Production Supabase provisioning, managed backup and alert configuration, the verified Resend sender, and the designated administrator/test recipient are pending.

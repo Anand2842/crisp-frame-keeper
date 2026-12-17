@@ -6,6 +6,7 @@ import { exportRows, importRows } from "../../../../lib/spreadsheets";
 import { processJobs, verifyCron } from "../../../../lib/jobs";
 import { readImage, uploadImage } from "../../../../lib/media";
 import { acceptDelivery } from "../../../../lib/delivery";
+import { readBytes } from "../../../../lib/request-body";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -13,7 +14,7 @@ const headers = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" 
 const json = (data: unknown, status = 200) => Response.json({ data }, { status, headers });
 const routes = {
   admin: new Map([
-    ["GET tests", "tests"], ["POST tests", "create"], ["GET tests/*", "test"], ["PATCH tests/*", "update"],
+    ["GET overview", "overview"], ["GET tests", "tests"], ["POST tests", "create"], ["GET tests/*", "test"], ["PATCH tests/*", "update"],
     ["DELETE tests/*", "delete"], ["POST tests/*/publish", "publish"], ["POST tests/*/duplicate", "duplicate"],
     ["POST tests/*/archive", "archive"], ["GET tests/*/questions", "questions"], ["POST tests/*/questions", "question_add"],
     ["POST tests/*/questions/reorder", "question_reorder"], ["POST tests/*/import", "question_import"], ["GET tests/*/live", "live"], ["GET tests/*/results", "results"],
@@ -36,18 +37,18 @@ const routes = {
 
 async function body(request: Request) {
   if (!request.headers.get("Content-Type")?.startsWith("application/json")) throw new ApiError("INVALID_CONTENT_TYPE", 415);
-  const raw = await request.text();
-  if (raw.length > 512_000) throw new ApiError("FILE_TOO_LARGE", 413);
-  try { return JSON.parse(raw) as unknown; }
+  const raw = await readBytes(request, 512_000);
+  try { return JSON.parse(raw.toString("utf8")) as unknown; }
   catch { throw new ApiError("INVALID_JSON", 400); }
 }
 
 async function file(request: Request, maxBytes = 560_000) {
-  if (!request.headers.get("Content-Type")?.startsWith("multipart/form-data")) throw new ApiError("INVALID_CONTENT_TYPE", 415);
-  const length = Number(request.headers.get("Content-Length"));
-  if (length > maxBytes) throw new ApiError("FILE_TOO_LARGE", 413);
-  if (!length) throw new ApiError("CONTENT_LENGTH_REQUIRED", 411);
-  const data = await request.formData();
+  const contentType = request.headers.get("Content-Type");
+  if (!contentType?.startsWith("multipart/form-data")) throw new ApiError("INVALID_CONTENT_TYPE", 415);
+  const bytes = await readBytes(request, maxBytes);
+  let data: FormData;
+  try { data = await new Response(bytes, { headers: { "Content-Type": contentType } }).formData(); }
+  catch { throw new ApiError("INVALID_FILE", 422); }
   const upload = data.get("file");
   if (!(upload instanceof File)) throw new ApiError("INVALID_FILE", 422);
   return { data, upload };

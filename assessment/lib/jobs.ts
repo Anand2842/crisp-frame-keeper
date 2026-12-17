@@ -39,7 +39,7 @@ const templates = {
   results: ["Your assessment results are available", "Sign in to see your published results for {title}."],
 } as const;
 
-async function deliver(job: Job) {
+async function deliver(job: Job, signal: AbortSignal) {
   const origin = setting("APP_ORIGIN");
   const signIn = ["invitation", "resend", "reminder", "signin"].includes(job.kind);
   let url = origin;
@@ -47,12 +47,12 @@ async function deliver(job: Job) {
     if (job.context.sealedLink) url = unseal(job.context.sealedLink);
     else {
       const response = await service<{ hashed_token?: string; properties?: { hashed_token?: string } }>("/auth/v1/admin/generate_link",
-        { type: "magiclink", email: job.recipient });
+        { type: "magiclink", email: job.recipient }, signal);
       const token = response.hashed_token ?? response.properties?.hashed_token;
       if (!token) throw new ApiError("AUTH_LINK_ERROR", 502);
       url = origin + "/confirm#token=" + encodeURIComponent(token);
       if (!await rpc<boolean>("job_status", { job: job.id, lease: job.attempts, delivery: null,
-        failure: null, saved_context: { ...job.context, sealedLink: seal(url) } })) return;
+        failure: null, saved_context: { ...job.context, sealedLink: seal(url) } }, signal)) return;
     }
   }
   const [defaultSubject, defaultBody] = templates[job.kind];
@@ -63,7 +63,7 @@ async function deliver(job: Job) {
   const endpoint = local ? new URL(local) : new URL("https://api.resend.com/emails");
   if (local && endpoint.hostname !== "127.0.0.1") throw new ApiError("SERVICE_NOT_CONFIGURED", 503);
   const response = await fetch(endpoint, {
-    method: "POST", signal: AbortSignal.timeout(15000), headers: {
+    method: "POST", signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]), headers: {
       "Authorization": "Bearer " + setting("RESEND_API_KEY"), "Content-Type": "application/json",
       "Idempotency-Key": job.id,
     }, body: JSON.stringify({ from: setting("RESEND_FROM"), to: [job.recipient], subject, text: body + "\n\n" + url }),
@@ -71,20 +71,26 @@ async function deliver(job: Job) {
   if (!response.ok) throw new ApiError("RESEND_HTTP_" + response.status, 502);
   const data = await response.json() as { id?: string };
   if (!data.id) throw new ApiError("RESEND_RESPONSE_INVALID", 502);
-  await rpc("job_status", { job: job.id, lease: job.attempts, delivery: data.id, failure: null });
+  await rpc("job_status", { job: job.id, lease: job.attempts, delivery: data.id, failure: null }, signal);
 }
 
 export async function processJobs() {
-  await rpc("maintenance", {});
-  const jobs = await rpc<Job[]>("jobs", { batch_size: 16 });
+  // Leave time to return before the function and Cron HTTP request time out.
+  const budget = AbortSignal.timeout(50_000);
+  await rpc("maintenance", {}, budget);
+  let processed = 0;
   let failures = 0;
-  for (const job of jobs) {
-    try { await deliver(job); }
+  while (processed < 16 && !budget.aborted) {
+    const [job] = await rpc<Job[]>("jobs", { batch_size: 1 }, budget);
+    if (!job) break;
+    processed++;
+    try { await deliver(job, budget); }
     catch (error) {
       failures++;
+      if (budget.aborted) break;
       const failure = error instanceof ApiError ? error.code : "DELIVERY_FAILED";
-      await rpc("job_status", { job: job.id, lease: job.attempts, delivery: null, failure });
+      await rpc("job_status", { job: job.id, lease: job.attempts, delivery: null, failure }, budget);
     }
   }
-  return { processed: jobs.length, failures };
+  return { processed, failures };
 }

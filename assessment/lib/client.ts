@@ -33,6 +33,16 @@ export function send<T>(path: string, body?: unknown, method = "POST") {
   });
 }
 
+export async function requestPages<T extends { id: string }>(path: string, pageSize: number) {
+  const rows = new Map<string, T>();
+  const separator = path.includes("?") ? "&" : "?";
+  for (let offset = 0; ; offset += pageSize) {
+    const page = await request<T[]>(`${path}${separator}offset=${offset}`);
+    for (const row of page) rows.set(row.id, row);
+    if (page.length < pageSize) return [...rows.values()];
+  }
+}
+
 export function message(error: unknown) {
   if (error instanceof RequestError && Array.isArray(error.details) && error.details.length) {
     return error.details.map((issue) => "row" in issue

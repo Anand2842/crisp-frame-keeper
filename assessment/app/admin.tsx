@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { dateTime, message, request, send } from "../lib/client";
+import { dateTime, message, request, requestPages, send } from "../lib/client";
 import type { Profile } from "../lib/supabase";
 import { ImportForm, QuestionForm, TestEditor, TestForm, type SavedQuestion, type TestDetail, type TestRecord } from "./test-editor";
 import { Live } from "./live";
@@ -34,7 +34,7 @@ export function Admin() {
   const reload = useCallback(async () => {
     try {
       const [received, saved] = await Promise.all([
-        request<TestRecord[]>("admin/tests"), request<Array<{ id: string; question: Omit<SavedQuestion, "id"> }>>("admin/question-bank"),
+        requestPages<TestRecord>("admin/tests", 200), requestPages<{ id: string; question: Omit<SavedQuestion, "id"> }>("admin/question-bank", 200),
       ]);
       setTests(received);
       setBank(saved.map((entry) => ({ ...entry.question, id: entry.id })));
@@ -90,19 +90,31 @@ export function Admin() {
 }
 
 function Overview({ tests, onOpen }: { tests: TestRecord[]; onOpen: (id: string) => void }) {
+  type Summary = { tests: number; activeTests: number; candidates: number; pendingInvitations: number; activeAttempts: number };
+  const [summary, setSummary] = useState<Summary>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let current = true;
+    request<Summary>("admin/overview").then((data) => { if (current) setSummary(data); })
+      .catch((failure: unknown) => { if (current) setError(message(failure)); });
+    return () => { current = false; };
+  }, []);
   const now = Date.now();
   const active = tests.filter((test) => test.status === "published" && Date.parse(test.configuration.startsAt) <= now
     && Date.parse(test.configuration.endsAt) > now);
   const counts = [
-    ["Total tests", tests.length], ["Active examinations", active.length],
-    ["Candidate invitations", tests.reduce((sum, test) => sum + (test.invited_count ?? 0), 0)],
-    ["Active attempts", tests.reduce((sum, test) => sum + (test.active_count ?? 0), 0)],
+    ["Total tests", summary?.tests], ["Active examinations", summary?.activeTests],
+    ["Candidates", summary?.candidates], ["Pending invitations", summary?.pendingInvitations],
+    ["Active attempts", summary?.activeAttempts],
   ];
   const upcoming = tests.filter((test) => test.publication && !test.publication.published_at && !test.publication.cancelled_at)
     .sort((a, b) => Date.parse(a.publication!.scheduled_at) - Date.parse(b.publication!.scheduled_at));
+  const recent = tests.filter((test) => (test.completed_count ?? 0) > 0 && Date.parse(test.configuration.endsAt) <= now)
+    .sort((a, b) => Date.parse(b.configuration.endsAt) - Date.parse(a.configuration.endsAt));
   return <>
+    {error && <p className="alert" role="alert">{error}</p>}
     <div className="grid">{counts.map(([label, value]) => <div key={label} className="card metric">
-      <span className="muted small">{label}</span><strong>{value}</strong></div>)}</div>
+      <span className="muted small">{label}</span><strong>{value ?? "—"}</strong></div>)}</div>
     <section className="card stack"><h2>Assessments</h2>
       <div className="table-wrap"><table><thead><tr><th>Test</th><th>Status</th><th>Questions</th><th>Completed</th></tr></thead>
         <tbody>{tests.map((test) => <tr key={test.id}><td><button className="text-button" onClick={() => onOpen(test.id)}>{test.configuration.title}</button></td>
@@ -113,6 +125,12 @@ function Overview({ tests, onOpen }: { tests: TestRecord[]; onOpen: (id: string)
     <section className="card stack compact"><h2>Upcoming result releases</h2>{!upcoming.length && <p className="muted">No releases scheduled.</p>}
       {upcoming.slice(0, 8).map((test) => <div className="row between" key={test.id}><span>{test.configuration.title}</span>
         <span>{dateTime(test.publication?.scheduled_at, test.publication?.timezone)}</span></div>)}
+    </section>
+    <section className="card stack compact"><h2>Recently completed tests</h2>{!recent.length && <p className="muted">No completed tests yet.</p>}
+      {recent.slice(0, 5).map((test) => <div className="row between" key={test.id}>
+        <button className="text-button" onClick={() => onOpen(test.id)}>{test.configuration.title}</button>
+        <span>{test.completed_count} attempts · {dateTime(test.configuration.endsAt)}</span>
+      </div>)}
     </section>
   </>;
 }
@@ -153,7 +171,7 @@ function Invitations({ testId, readOnly }: { testId: string; readOnly?: boolean 
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
   const reload = useCallback(async () => {
-    try { setRows(await request<LiveRow[]>("admin/invitations?testId=" + testId)); }
+    try { setRows(await requestPages<LiveRow>("admin/invitations?testId=" + testId, 500)); }
     catch (failure) { setError(message(failure)); }
   }, [testId]);
   useEffect(() => { void reload(); }, [reload]);

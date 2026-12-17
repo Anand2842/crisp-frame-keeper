@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { dateTime, message, request, send, zonedInput, zonedTimestamp } from "../lib/client";
+import { dateTime, message, requestPages, send, zonedInput, zonedTimestamp } from "../lib/client";
 import { type TestDetail } from "./test-editor";
 import type { LiveRow } from "./admin";
 
@@ -15,7 +15,7 @@ export function Results({ test, refresh }: { test: TestDetail; refresh: () => Pr
 
   useEffect(() => {
     let current = true;
-    request<LiveRow[]>(base + "/results").then((data) => { if (current) setRows(data); })
+    requestPages<LiveRow>(base + "/results", 500).then((data) => { if (current) setRows(data); })
       .catch((failure: unknown) => { if (current) setError(message(failure)); });
     return () => { current = false; };
   }, [base, publication?.published_at]);

@@ -1,5 +1,5 @@
 begin;
-create function public.assessment_admin(actor uuid, action text, target uuid, payload jsonb)
+create or replace function public.assessment_admin(actor uuid, action text, target uuid, payload jsonb)
 returns jsonb language plpgsql security definer set search_path = pg_catalog as $$
 declare
   t assessment.tests; a assessment.test_attempts; i assessment.test_invitations; q jsonb; item jsonb;
@@ -7,15 +7,26 @@ declare
 begin
   if not exists(select 1 from assessment.profiles where id=actor and enabled and role='admin')
     then return '{"error":"FORBIDDEN"}'; end if;
+  if action='overview' then
+    return jsonb_build_object(
+      'tests',(select count(*) from assessment.tests),
+      'activeTests',(select count(*) from assessment.tests where status='published'
+        and statement_timestamp() >= (configuration->>'startsAt')::timestamptz
+        and statement_timestamp() < (configuration->>'endsAt')::timestamptz),
+      'candidates',(select count(distinct email) from assessment.test_invitations where revoked_at is null),
+      'pendingInvitations',(select count(*) from assessment.test_invitations
+        where accepted_at is null and status in ('pending','sent','delivered','opened')),
+      'activeAttempts',(select count(*) from assessment.test_attempts where status='in_progress' and expires_at > statement_timestamp()));
+  end if;
   if action='tests' then
-    return (select coalesce(jsonb_agg(to_jsonb(x) order by x.created_at desc),'[]') from (
+    return (select coalesce(jsonb_agg(to_jsonb(x) order by x.created_at desc,x.id),'[]') from (
       select t1.*, (select count(*) from assessment.questions where test_id=t1.id) as question_count,
         (select count(*) from assessment.test_invitations where test_id=t1.id and revoked_at is null) as invited_count,
         (select count(*) from assessment.test_attempts where test_id=t1.id and status='in_progress') as active_count,
         (select count(*) from assessment.test_attempts where test_id=t1.id and status<>'in_progress') as completed_count,
         to_jsonb(r) as publication
       from assessment.tests t1 left join assessment.result_publications r on r.test_id=t1.id
-      order by t1.created_at desc limit 200) x);
+      order by t1.created_at desc,t1.id limit 200 offset coalesce((payload->>'offset')::int,0)) x);
   end if;
   if action='audit' then
     return (select coalesce(jsonb_agg(to_jsonb(x) order by x.created_at desc),'[]') from
@@ -40,8 +51,8 @@ begin
     return '{"ok":true}';
   end if;
   if action='bank' then
-    return (select coalesce(jsonb_agg(to_jsonb(x) order by x.created_at desc),'[]')
-      from (select * from assessment.questions where test_id is null order by created_at desc
+    return (select coalesce(jsonb_agg(to_jsonb(x) order by x.created_at desc,x.id),'[]')
+      from (select * from assessment.questions where test_id is null order by created_at desc,id
         limit 200 offset coalesce((payload->>'offset')::int,0)) x);
   end if;
   if action='bank_save' or action='bank_delete' then

@@ -2,8 +2,16 @@
 create extension if not exists pg_cron;
 create extension if not exists pg_net;
 
+create table if not exists assessment.email_dispatches (
+  request_id bigint primary key,
+  requested_at timestamptz not null default clock_timestamp()
+);
+alter table assessment.email_dispatches enable row level security;
+
 select cron.schedule('assessment-maintenance', '10 seconds', $$select public.assessment_maintenance()$$);
 select cron.schedule('assessment-email', '30 seconds', $$
+  delete from assessment.email_dispatches where requested_at < now() - interval '1 day';
+  insert into assessment.email_dispatches(request_id)
   select net.http_post(
     url := rtrim(origin.decrypted_secret, '/') || '/api/v1/jobs/process',
     headers := jsonb_build_object('Authorization','Bearer ' || secret.decrypted_secret),

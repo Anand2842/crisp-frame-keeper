@@ -2,7 +2,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { dateTime, message, request } from "../lib/client";
+import { dateTime, message, request, requestPages } from "../lib/client";
 import type { SafeQuestion, Answer } from "../lib/validation";
 import type { LiveRow } from "./admin";
 
@@ -70,6 +70,7 @@ export function Live({ testId }: { testId: string }) {
     let stopped = false;
     let reading = false;
     let dirty = false;
+    let subscription = 0;
     let queue: ReturnType<typeof setTimeout> | undefined;
     let tokenRefresh: ReturnType<typeof setInterval> | undefined;
     let cleanup: (() => Promise<unknown>) | undefined;
@@ -78,7 +79,7 @@ export function Live({ testId }: { testId: string }) {
       reading = true;
       dirty = false;
       try {
-        const current = await request<LiveRow[]>("admin/tests/" + testId + "/live");
+        const current = await requestPages<LiveRow>("admin/tests/" + testId + "/live", 500);
         if (stopped) return;
         setRows(current);
         if (current[0]) setSkew(Date.parse(current[0].serverTime) - Date.now());
@@ -94,41 +95,53 @@ export function Live({ testId }: { testId: string }) {
       clearTimeout(queue);
       queue = setTimeout(snapshot, 150);
     }
+    function unsubscribe() {
+      subscription++;
+      clearInterval(tokenRefresh);
+      if (cleanup) void cleanup();
+      cleanup = undefined;
+    }
     async function subscribe() {
+      unsubscribe();
+      const current = subscription;
+      setConnection("Connecting");
       try {
+        await snapshot();
+        if (stopped || current !== subscription) return;
         const config = await request<RealtimeSession>("auth/realtime");
-        if (stopped) return;
+        if (stopped || current !== subscription) return;
         const supabase = realtimeClient ??= createClient(config.url, config.key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
         await supabase.realtime.setAuth(config.token);
-        if (stopped) return;
-        const channel = supabase.channel("assessment:" + testId)
+        if (stopped || current !== subscription) return;
+        const channel = supabase.channel(`assessment:${testId}:${crypto.randomUUID()}`)
           .on("postgres_changes", { event: "INSERT", schema: "public", table: "assessment_updates", filter: "test_id=eq." + testId }, schedule)
           .subscribe((state) => {
-            if (stopped) return;
+            if (stopped || current !== subscription) return;
             setConnection(state === "SUBSCRIBED" ? "Live" : "Reconnecting");
             if (state === "SUBSCRIBED") schedule();
           });
         cleanup = () => supabase.removeChannel(channel);
         tokenRefresh = setInterval(() => {
-          void request<RealtimeSession>("auth/realtime").then((identity) => supabase.realtime.setAuth(identity.token))
-            .catch((failure: unknown) => { if (!stopped) setError(message(failure)); });
+          void request<RealtimeSession>("auth/realtime").then((identity) => {
+            if (current === subscription) return supabase.realtime.setAuth(identity.token);
+          }).catch((failure: unknown) => { if (current === subscription) setError(message(failure)); });
         }, 240_000);
       } catch (failure) {
-        if (!stopped) { setConnection("Offline"); setError(message(failure)); }
+        if (!stopped && current === subscription) { setConnection("Offline"); setError(message(failure)); }
       }
     }
-    function online() { schedule(); if (!cleanup) void subscribe(); }
-    function offline() { setConnection("Offline"); }
-    void snapshot();
-    void subscribe();
+    function online() { void subscribe(); }
+    function offline() { unsubscribe(); clearTimeout(queue); setConnection("Offline"); }
+    if (navigator.onLine) void subscribe();
+    else offline();
     const clock = setInterval(() => setNow(Date.now()), 1000);
     window.addEventListener("online", online);
     window.addEventListener("offline", offline);
     return () => {
       stopped = true;
-      clearInterval(clock); clearInterval(tokenRefresh); clearTimeout(queue);
+      clearInterval(clock); clearTimeout(queue);
       window.removeEventListener("online", online); window.removeEventListener("offline", offline);
-      if (cleanup) void cleanup();
+      unsubscribe();
     };
   }, [testId, detail]);
 

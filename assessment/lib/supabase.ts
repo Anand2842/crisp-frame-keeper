@@ -24,7 +24,9 @@ async function request<T>(path: string, key: string, init: RequestInit, bearer?:
   headers.set("apikey", key);
   headers.set("Content-Type", "application/json");
   if (bearer || !key.startsWith("sb_")) headers.set("Authorization", `Bearer ${bearer ?? key}`);
-  const response = await fetch(url + path, { ...init, headers, cache: "no-store", signal: AbortSignal.timeout(10000) });
+  const timeout = AbortSignal.timeout(10000);
+  const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  const response = await fetch(url + path, { ...init, headers, cache: "no-store", signal });
   const raw = await response.text();
   let result: unknown;
   try { result = raw ? JSON.parse(raw) : null; } catch { throw new ApiError("UPSTREAM_ERROR", 502); }
@@ -42,12 +44,12 @@ export function auth<T>(path: string, body?: unknown, bearer?: string) {
     body === undefined ? { method: "GET" } : { method: "POST", body: JSON.stringify(body) }, bearer);
 }
 
-export function service<T>(path: string, body: unknown) {
-  return request<T>(path, setting("SUPABASE_SERVICE_ROLE_KEY"), { method: "POST", body: JSON.stringify(body) });
+export function service<T>(path: string, body: unknown, signal?: AbortSignal) {
+  return request<T>(path, setting("SUPABASE_SERVICE_ROLE_KEY"), { method: "POST", body: JSON.stringify(body), signal });
 }
 
-export async function rpc<T>(operation: string, payload: unknown) {
-  const result = await service<T & { error?: string }>("/rest/v1/rpc/assessment_" + operation, payload);
+export async function rpc<T>(operation: string, payload: unknown, signal?: AbortSignal) {
+  const result = await service<T & { error?: string }>("/rest/v1/rpc/assessment_" + operation, payload, signal);
   if (result?.error) {
     const code = result.error;
     throw new ApiError(code, ({ FORBIDDEN: 403, NOT_FOUND: 404, INVALID: 422, INCOMPLETE: 422 } as Record<string, number>)[code] ?? 409, result);
