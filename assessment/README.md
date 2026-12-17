@@ -5,8 +5,8 @@ A standalone employee assessment application. This directory is the Next.js appl
 ## Local setup
 
 1. Use Node.js 22 or newer and run `npm ci` in this directory.
-2. Start a local Supabase CLI project in a separate working directory, or create a dedicated hosted Supabase project. Use `supabase status` for local service URLs and keys.
-3. In the new database, apply `db/schema.sql`, `db/exams.sql`, and `db/admin.sql` in order with `psql -v ON_ERROR_STOP=1`. Use the database owner connection. These scripts initialize a fresh database.
+2. Start a local Supabase CLI project in a separate working directory, or create a dedicated hosted Supabase project. Use `supabase status` for local service URLs and keys. In the local CLI config, set `enable_signup = false` in both `[auth]` and `[auth.email]`.
+3. In the new database, apply `db/schema.sql`, `db/exams.sql`, `db/admin.sql`, `db/storage.sql`, and `db/delivery.sql` in order with `psql -v ON_ERROR_STOP=1`. Use the database owner connection. These scripts initialize a fresh database.
 4. Copy `.env.example` to `.env.local` and fill in the values. Generate `CRON_SECRET` with `openssl rand -hex 32` and `EMAIL_JOB_KEY` with `openssl rand -base64 32`. Keep the service-role key and both secrets server-side.
 5. In the dedicated Supabase project, provision the first administrator using the Auth user-management controls. Confirm the administrator’s email, then insert the verified auth identity into `assessment.profiles` with the `admin` role. Ordinary sign-in never grants administrator rights.
 6. Run `npm run dev` and open the configured `APP_ORIGIN`.
@@ -27,3 +27,44 @@ For a hosted deployment, point Vercel at this directory and set `APP_ORIGIN` to 
 - `npm run typecheck` checks application types.
 - `npm run build` builds the production application.
 - `psql "$DATABASE_URL" -f test/foundation.sql` exercises the installed schema against a disposable test database and rolls back its fixtures.
+
+## Run the app on this Mac
+
+The isolated development stack uses the `assessment` Colima profile and the ignored `.local-supabase/` Supabase CLI workspace. If the containers have stopped, start them from this directory.
+
+```sh
+colima start --profile assessment
+DOCKER_CONTEXT=colima-assessment supabase start --workdir .local-supabase \
+  --exclude studio,imgproxy,edge-runtime,logflare,vector,supavisor,postgres-meta
+npm run dev -- --hostname 127.0.0.1
+```
+
+In a second Terminal window, run the local email sink. This Mac’s Supabase Cron job dispatches delivery about every 30 seconds.
+
+```sh
+node test/email-sink.mjs
+```
+
+The local app is at [localhost:3000](http://localhost:3000). For the local demo administrator, request a sign-in link for `admin@aptitude.test` and open the [demo inbox](http://127.0.0.1:43994/preview?to=admin%40aptitude.test). For an invited test candidate, open the same inbox URL with the candidate’s email in the `to` parameter. The demo includes a published practice assessment and an invitation for `employee@aptitude.test`. The demo inbox accepts local test messages only. Real employee delivery requires Resend.
+
+### Run the acceptance checks
+
+```sh
+npm test
+npm run typecheck
+npm audit --audit-level=high
+PLAYWRIGHT_CHANNEL=chrome npm run test:e2e
+PLAYWRIGHT_BROWSER=firefox npm run test:e2e
+PLAYWRIGHT_BROWSER=webkit npm run test:e2e
+npm run test:load -- 200
+```
+
+The browser suite starts the app and email sink if they are absent. In a fresh local workspace without a Cron delivery endpoint, use `node test/email-sink.mjs --worker` to dispatch emails from the Mac. Pause automatic email dispatch when running the browser suite so the suite controls its test messages. The benchmark requires a running application and the isolated Supabase CLI stack. It seeds local accounts, opens 200 authenticated API sessions and one Realtime subscriber, records P95 operation times, validates every score, and removes its fixtures.
+
+### Hosted launch configuration
+
+1. Provision a dedicated Supabase project and Vercel application with `assessment/` as the root. Keep public email sign-ups disabled in Supabase Auth. Configure the token expiry and rate limits for the invitation workload.
+2. Apply `db/schema.sql`, `db/exams.sql`, `db/admin.sql`, `db/storage.sql`, and `db/delivery.sql`. Create the initial administrator with the verified email bootstrap above.
+3. Add server environment variables from `.env.example` in Vercel. Use an HTTPS origin and a trusted proxy header only if the proxy overwrites it. Add the verified Resend sender and Resend webhook signing secret. In Resend, point email delivery events at `/api/v1/webhooks/resend`.
+4. Store the HTTPS application origin and the cron bearer secret in Supabase Vault as `assessment_origin` and `assessment_cron_secret`. Apply `db/cron.sql`. Check `cron.job_run_details` and the `pg_net` request outcomes. Run `db/health.sql` for Cron, retries, and stuck-attempt status. Configure alerts for missed runs, exhausted retries, and REST/realtime error rates.
+5. Configure retention and restore drills for the PostgreSQL database and image objects. Verify one invitation and result-publication email with a designated test recipient and confirm delivery receipts before inviting employees.

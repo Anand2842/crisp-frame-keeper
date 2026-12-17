@@ -27,6 +27,8 @@ begin
   if action='administrator' then
     if target=actor then return '{"error":"CONFLICT"}'; end if;
     perform pg_advisory_xact_lock(291440);
+    if not exists(select 1 from assessment.profiles where id=actor and enabled and role='admin')
+      then return '{"error":"FORBIDDEN"}'; end if;
     select jsonb_build_object('id',u.id,'email',lower(u.email)) into item from auth.users u
       where u.id=target and u.email_confirmed_at is not null;
     if not found then return '{"error":"NOT_FOUND"}'; end if;

@@ -8,6 +8,8 @@ export default defineConfig({
   timeout: 90000,
   workers: 1,
   use: {
+    browserName: process.env.PLAYWRIGHT_BROWSER === "firefox" ? "firefox"
+      : process.env.PLAYWRIGHT_BROWSER === "webkit" ? "webkit" : "chromium",
     baseURL: "http://localhost:3000",
     channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
     trace: process.env.PLAYWRIGHT_TRACE ? "retain-on-failure" : "off",

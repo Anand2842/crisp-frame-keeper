@@ -193,9 +193,9 @@ function Exam({ attempt, profile, questions, onEnd }: {
   const [confirmation, setConfirmation] = useState(false);
   const [busy, setBusy] = useState(false);
   const [timeLeft, setTimeLeft] = useState(Date.parse(attempt.expiresAt) - Date.parse(attempt.serverTime));
-  const confirmed = useRef(attempt.answers);
+  const confirmed = useRef({ ...attempt.answers });
   const pending = useRef<Record<string, Answer>>({});
-  const latest = useRef(attempt.answers);
+  const latest = useRef({ ...attempt.answers });
   const running = useRef<Promise<boolean> | null>(null);
   const active = useRef(true);
   const closing = useRef(false);

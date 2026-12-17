@@ -280,3 +280,21 @@ test("question uploads are private and enforce image format", async ({ browser }
   });
   expect(invalid.status()).toBe(422);
 });
+
+test("mobile sign-in stays in the viewport and supports keyboard submission", async ({ browser, browserName }) => {
+  const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
+  await page.goto("/");
+  const email = page.getByRole("textbox", { name: "Work email" });
+  await expect(email).toBeVisible();
+  await email.focus();
+  await page.keyboard.type("keyboard@example.test");
+  await expect(email).toHaveValue("keyboard@example.test");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  if (browserName !== "webkit") {
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Send sign-in link" })).toBeFocused();
+  }
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(/If this address has access/)).toBeVisible();
+  await page.close();
+});

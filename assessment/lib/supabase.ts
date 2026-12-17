@@ -55,9 +55,13 @@ export async function rpc<T>(operation: string, payload: unknown) {
   return result;
 }
 
-const secure = process.env.NODE_ENV === "production";
 const names = { access: "assessment_access", refresh: "assessment_refresh", device: "assessment_device" };
-const options = { path: "/", httpOnly: true, sameSite: "lax", secure } as const;
+function cookieOptions() {
+  const origin = new URL(setting("APP_ORIGIN"));
+  const loopback = origin.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname);
+  if (origin.protocol !== "https:" && !loopback) throw new ApiError("SERVICE_NOT_CONFIGURED", 503);
+  return { path: "/", httpOnly: true, sameSite: "lax", secure: !loopback } as const;
+}
 const candidateIdentity = new Map<string, { profile: Profile; until: number }>();
 
 function cacheCandidate(token: string, profile: Profile) {
@@ -77,8 +81,8 @@ function cacheCandidate(token: string, profile: Profile) {
 
 async function setTokens(tokens: AuthTokens) {
   const jar = await cookies();
-  jar.set(names.access, tokens.access_token, { ...options, maxAge: tokens.expires_in });
-  jar.set(names.refresh, tokens.refresh_token, { ...options, maxAge: 60 * 60 * 24 * 7 });
+  jar.set(names.access, tokens.access_token, { ...cookieOptions(), maxAge: tokens.expires_in });
+  jar.set(names.refresh, tokens.refresh_token, { ...cookieOptions(), maxAge: 60 * 60 * 24 * 7 });
 }
 
 export async function session(allowRefresh = false, candidateOnly = false) {
@@ -117,7 +121,7 @@ export async function verify(token: string) {
   if (!profile) throw new ApiError("AUTH_INVALID", 401);
   await rpc("record_login", { actor: user.id });
   const jar = await cookies();
-  if (!jar.get(names.device)) jar.set(names.device, randomUUID(), { ...options, maxAge: 60 * 60 * 24 * 7 });
+  if (!jar.get(names.device)) jar.set(names.device, randomUUID(), { ...cookieOptions(), maxAge: 60 * 60 * 24 * 7 });
   await setTokens(tokens);
   return profile;
 }
@@ -129,5 +133,5 @@ export async function signOut() {
     candidateIdentity.delete(bearer);
     await auth("logout?scope=local", {}, bearer).catch(() => undefined);
   }
-  for (const name of [names.access, names.refresh]) jar.set(name, "", { ...options, maxAge: 0 });
+  for (const name of [names.access, names.refresh]) jar.set(name, "", { ...cookieOptions(), maxAge: 0 });
 }

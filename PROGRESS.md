@@ -10,7 +10,7 @@ This checklist tracks the finalized PRD. A phase is complete after its implement
 | 4. Examination engine | Verified locally | `assessment-platform` |
 | 5. Live monitoring | Verified locally | `assessment-platform` |
 | 6. Scoring, results, and export | Verified locally · hosted notifications pending | `assessment-platform` |
-| 7. Hardening and launch | Pending | Pending |
+| 7. Hardening and launch | Local checks passed · hosted launch pending | `assessment-platform` |
 
 ## Phase 1 · Foundation
 
@@ -30,7 +30,7 @@ This checklist tracks the finalized PRD. A phase is complete after its implement
 
 - [x] Implement individual and bulk invitations, passwordless link verification, and the email queue.
 - [x] Verify bulk CSV validation, duplicate handling, single-use links, revoked-link denial, and signed delivery events.
-- [x] Verify the local email inbox and push the phase.
+- [x] Verify the local email inbox, failure recovery, and delivery through Supabase Cron. Push the phase.
 - [ ] Verify delivery and retry with a real Resend sender.
 
 ## Phase 4 · Examination engine
@@ -53,11 +53,32 @@ This checklist tracks the finalized PRD. A phase is complete after its implement
 
 ## Phase 7 · Hardening and launch
 
-- [ ] Run browser, accessibility, authorization, and 200-candidate load tests.
-- [ ] Configure deployment, backups, monitoring, and operational alerts.
-- [ ] Verify the deployed workflow and push the release.
+- [x] Run the browser, keyboard, authorization, and 200-candidate load checks.
+- [x] Build for production, audit dependencies, verify a local backup restore, run operational health checks, and push the local release.
+- [ ] Provision the dedicated hosted Supabase and Vercel production environment, enable backups and alerts, and connect a verified Resend sender.
+- [ ] Verify the hosted workflow using a designated recipient and record production launch.
 
 ## Verification log
 
 - Foundation passed on the isolated local Supabase project. SQL checks confirmed RLS and private data boundaries. Chrome verified admin sign-in, magic-link single use, unauthenticated access rejection, and cross-origin mutation rejection.
 - The standalone app uses a distinct GitHub branch so the connected Lovable branch does not receive the stack change automatically.
+
+- Seven browser workflows passed in each of Chrome, Firefox, and WebKit, including mobile-width keyboard sign-in. Seven unit tests and the PostgreSQL authorization and scoring assertions passed.
+- The production build and type check passed. The dependency audit reported zero known vulnerabilities at verification time.
+- The dedicated local Auth project rejected public sign-up and accepted administrator-led magic-link creation. Local Cron retried a failed send and delivered the demonstration invitation.
+- A PostgreSQL custom-format backup was archived locally and 12 test records were restored into a disposable database. The restore covered the test table.
+
+### Local 200-candidate benchmark
+
+The production Next.js build used the isolated Supabase stack on this Mac. One administrator subscribed to the test during the answer burst.
+
+| Operation | Local result | PRD target |
+| --- | ---: | ---: |
+| Live overview API snapshot | 54 ms, one sample | 2,500 ms P95 |
+| Question navigation activity | 311 ms P95 | 500 ms P95 |
+| Answer persistence | 288 ms P95 | 1,000 ms P95 |
+| Admin live update | 356 ms P95 | 2,000 ms P95 |
+| Submission acknowledgement | 457 ms P95 | 2,000 ms P95 |
+| Scoring all 200 submissions | 473 ms total | 10,000 ms |
+
+All 200 saved-answer events reached the subscriber and all 200 attempts were scored. The snapshot measurement covers the local API response. Hosted latency and production email delivery are pending.
