@@ -115,10 +115,13 @@ export function Live({ testId }: { testId: string }) {
         if (stopped || current !== subscription) return;
         const channel = supabase.channel(`assessment:${testId}:${crypto.randomUUID()}`)
           .on("postgres_changes", { event: "INSERT", schema: "public", table: "assessment_updates", filter: "test_id=eq." + testId }, schedule)
+          .on("system", {}, ({ extension, status }) => {
+            if (stopped || current !== subscription || extension !== "postgres_changes") return;
+            setConnection(status === "ok" ? "Live" : "Reconnecting");
+            if (status === "ok") schedule();
+          })
           .subscribe((state) => {
-            if (stopped || current !== subscription) return;
-            setConnection(state === "SUBSCRIBED" ? "Live" : "Reconnecting");
-            if (state === "SUBSCRIBED") schedule();
+            if (!stopped && current === subscription && state !== "SUBSCRIBED") setConnection("Reconnecting");
           });
         cleanup = () => supabase.removeChannel(channel);
         tokenRefresh = setInterval(() => {

@@ -10,7 +10,7 @@ This checklist tracks the finalized PRD. Verified checkpoints are pushed to the 
 | 4. Examination engine | Verified locally | `assessment-platform` |
 | 5. Live monitoring | Verified locally | `assessment-platform` |
 | 6. Scoring, results, and export | Verified locally · hosted notifications pending | `assessment-platform` |
-| 7. Hardening and launch | Local checks passed · hosted staging provisioned | `assessment-platform` |
+| 7. Hardening and launch | Local and managed Supabase staging verified · production launch pending | `assessment-platform` |
 
 ## Phase 1 · Foundation
 
@@ -49,14 +49,15 @@ This checklist tracks the finalized PRD. Verified checkpoints are pushed to the 
 - [x] Implement objective scoring, result publication, and CSV/XLSX export.
 - [x] Verify pre-release confidentiality, scoring rules, CSV and Excel exports, and idempotent result notification.
 - [x] Verify local Cron maintenance and the queued notification pipeline. Push the phase.
-- [ ] Verify scheduled publication and notifications in a hosted environment.
+- [x] Verify scheduled publication on managed Supabase and queued notifications through the test inbox.
+- [ ] Verify result notifications through the production Resend sender.
 
 ## Phase 7 · Hardening and launch
 
 - [x] Run the browser, keyboard, authorization, and 200-candidate load checks.
 - [x] Build for production, audit dependencies, verify a local backup restore, run operational health checks, and push the local release.
 - [x] Provision a dedicated managed Supabase staging project and confirm public Auth sign-up is disabled.
-- [ ] Verify the exam workflow with synthetic candidates on managed Supabase staging.
+- [x] Verify the exam workflow with synthetic candidates on managed Supabase staging.
 - [ ] Provision the dedicated hosted Supabase and Vercel production environment, enable backups and alerts, and connect a verified Resend sender.
 - [ ] Verify the hosted workflow using a designated recipient and record production launch.
 
@@ -98,7 +99,7 @@ All 200 saved-answer events reached the subscriber and all 200 attempts were sco
 - A dedicated Supabase project in Mumbai is healthy. Public sign-up attempts were denied. The database authorization and scoring checks passed, and row-level security was verified on all 13 private application tables.
 - Chrome connected the production build running on this Mac to managed Supabase Auth, PostgreSQL, Storage, and Realtime. Synthetic users completed magic-link sign-in, individual and CSV invitations, both exam modes, answer persistence and refresh, submission, and CSV/XLSX exports. The private image API and test ownership checks passed.
 - Hosted Supabase Cron finalized a timed-out attempt and published a second attempt's results after the configured release time. The local email sink received one result notification from the queue when the worker was run twice.
-- The first browser run missed a live update while connecting. A repeat received the update. The subscription readiness check is being verified before closing the staging checklist item.
+- The first browser run missed a live update while connecting. The dashboard now waits for the database change feed to confirm readiness and refreshes the persisted snapshot on confirmation. The delayed-confirmation regression passed in Chrome, Firefox, and WebKit. The managed staging smoke test passed with the fix.
 
 ### Hosted launch gate
 

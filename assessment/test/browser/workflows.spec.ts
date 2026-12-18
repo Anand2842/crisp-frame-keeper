@@ -114,8 +114,27 @@ async function startCandidate(browser: Browser, assessmentId: string, suffix: st
 test("40-question one-by-one exam recovers offline and updates admin live", async ({ browser }) => {
   const assessment = await makeTest(admin, "one", 40);
   const { page, context, attempt, email } = await startCandidate(browser, assessment.id, "one");
+  let confirmSubscription: (() => void) | undefined;
+  await admin.routeWebSocket((url) => url.pathname === "/realtime/v1/websocket", (socket) => {
+    socket.connectToServer().onMessage((message) => {
+      if (!confirmSubscription && typeof message === "string") {
+        const frame = JSON.parse(message);
+        const [topic, event, payload] = Array.isArray(frame) ? frame.slice(2, 5) : [frame.topic, frame.event, frame.payload];
+        if (topic?.startsWith(`realtime:assessment:${assessment.id}:`) && event === "system" &&
+            payload.extension === "postgres_changes" && payload.status === "ok") {
+          confirmSubscription = () => socket.send(message);
+          return;
+        }
+      }
+      socket.send(message);
+    });
+  });
   await admin.getByRole("button", { name: "Live monitoring" }).click();
   await admin.getByRole("combobox", { name: "Assessment", exact: true }).selectOption(assessment.id);
+  await expect.poll(() => Boolean(confirmSubscription), { timeout: 15000 }).toBe(true);
+  try {
+    await expect(admin.getByRole("status").filter({ hasText: /^Connecting$/ })).toBeVisible({ timeout: 1000 });
+  } finally { confirmSubscription?.(); }
   await expect(admin.getByRole("status")).toHaveText("Live", { timeout: 15000 });
   await admin.getByRole("button", { name: "Candidate one" }).click();
   const baseline = await api<{ expiresAt: string }>(page, `candidate/attempts/${attempt}`);
