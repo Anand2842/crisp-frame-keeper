@@ -30,11 +30,14 @@ For a hosted deployment, point Vercel at this directory and set `APP_ORIGIN` to 
 
 ## Run the app on this Mac
 
-The isolated development stack uses the `assessment` Colima profile and the ignored `.local-supabase/` Supabase CLI workspace. If the containers have stopped, start them from this directory.
+The isolated development stack uses the `assessment` Colima profile and the ignored `.local-supabase/` Supabase CLI workspace. Create the loopback-only Docker bridge once, then use it whenever you start the assessment containers from this directory.
 
 ```sh
 colima start --profile assessment
-DOCKER_CONTEXT=colima-assessment supabase start --workdir .local-supabase \
+DOCKER_CONTEXT=colima-assessment docker network inspect assessment-loopback >/dev/null 2>&1 || \
+  DOCKER_CONTEXT=colima-assessment docker network create \
+    -o com.docker.network.bridge.host_binding_ipv4=127.0.0.1 assessment-loopback
+DOCKER_CONTEXT=colima-assessment supabase start --workdir .local-supabase --network-id assessment-loopback \
   --exclude studio,imgproxy,edge-runtime,logflare,vector,supavisor,postgres-meta
 npm run dev -- --hostname 127.0.0.1
 ```

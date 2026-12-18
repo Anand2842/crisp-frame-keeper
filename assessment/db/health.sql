@@ -9,7 +9,7 @@ group by j.jobname,j.active order by j.jobname;
 select max(r.created) filter (where r.status_code between 200 and 299) as last_worker_response,
   count(*) filter (where r.status_code >= 400 or r.timed_out or r.error_msg is not null) as recent_worker_failures,
   count(*) filter (where r.id is null and d.requested_at < now() - interval '75 seconds') as missing_worker_responses
-from assessment.email_dispatches d left join net._http_response r on r.id=d.request_id
+from assessment.email_dispatches d left join net._http_response r on r.id=d.request_id and r.created >= d.requested_at
 where d.requested_at > now() - interval '1 hour';
 
 select count(*) filter (where sent_at is null and attempts < 12) as pending,
@@ -27,7 +27,7 @@ begin
     raise exception 'Assessment maintenance has no recent successful run';
   end if;
   if not exists (select 1 from cron.job where jobname='assessment-email' and active) or
-    not exists (select 1 from assessment.email_dispatches d join net._http_response r on r.id=d.request_id
+    not exists (select 1 from assessment.email_dispatches d join net._http_response r on r.id=d.request_id and r.created >= d.requested_at
       where d.requested_at > now() - interval '2 minutes' and r.status_code between 200 and 299) then
     raise exception 'Assessment email worker has no recent successful HTTP response';
   end if;

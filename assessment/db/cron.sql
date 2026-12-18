@@ -18,5 +18,7 @@ select cron.schedule('assessment-email', '30 seconds', $$
     timeout_milliseconds := 60000
   )
   from vault.decrypted_secrets origin cross join vault.decrypted_secrets secret
-  where origin.name = 'assessment_origin' and secret.name = 'assessment_cron_secret';
+  where origin.name = 'assessment_origin' and secret.name = 'assessment_cron_secret'
+  -- pg_net can reuse request IDs after a database restart.
+  on conflict (request_id) do update set requested_at = excluded.requested_at;
 $$);

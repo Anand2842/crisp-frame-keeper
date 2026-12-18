@@ -73,18 +73,18 @@ This checklist tracks the finalized PRD. Verified checkpoints are pushed to the 
 
 ### Local 200-candidate benchmark
 
-The production Next.js build used the isolated Supabase stack on this Mac. One administrator subscribed to the test during the answer burst.
+The latest passing run used the production Next.js build and the isolated Supabase stack on this Mac with four virtual CPUs and 3 GiB of VM memory. One administrator subscribed during the answer burst.
 
 | Operation | Local result | PRD target |
 | --- | ---: | ---: |
-| Live overview API snapshot | 25 ms P95 across 20 snapshots | 2,500 ms P95 |
-| Question navigation activity | 301 ms P95 | 500 ms P95 |
-| Answer persistence | 308 ms P95 | 1,000 ms P95 |
-| Admin live update | 393 ms P95 | 2,000 ms P95 |
-| Submission acknowledgement | 433 ms P95 | 2,000 ms P95 |
-| Scoring all 200 submissions | 446 ms total | 10,000 ms |
+| Live overview API snapshot | 58 ms P95 across 20 snapshots | 2,500 ms P95 |
+| Question navigation activity | 358 ms P95 | 500 ms P95 |
+| Answer persistence | 497 ms P95 | 1,000 ms P95 |
+| Admin live update | 549 ms P95 | 2,000 ms P95 |
+| Submission acknowledgement | 585 ms P95 | 2,000 ms P95 |
+| Scoring all 200 submissions | 600 ms total | 10,000 ms |
 
-All 200 saved-answer events reached the subscriber and all 200 attempts were scored. The snapshot measurement covers the local API response. Hosted latency and production email delivery are pending.
+All 200 saved-answer events reached the subscriber and all 200 attempts were scored. Earlier reruns reached 524–920 ms P95 for the question navigation API. A profiled rerun measured 498 ms P95, followed by the passing 358 ms run above. The overview measurement covers the local API response. Hosted latency and production email delivery are pending.
 
 ### Launch hardening follow-up
 
@@ -93,12 +93,15 @@ All 200 saved-answer events reached the subscriber and all 200 attempts were sco
 - The administrator recovered the persisted answer snapshot after reconnecting, then received disconnected and reconnected candidate events. Live monitoring and results each reached candidate 510 beyond the initial API page.
 - The email worker claims jobs individually within its execution deadline. Cron health now verifies actual worker HTTP responses. The health check reported an inactive worker in a rollback-only test.
 - Upload, JSON, and webhook bodies are bounded while being read. Multipart uploads also work without a declared content length.
+- Unstarted invitations expire with a live dashboard update. Delivery retries skip revoked and expired invitations. The rollback-only authorization, lifecycle, and scoring checks passed in both databases.
+- The Mac's Supabase ports now bind to loopback. After a database restart reused a `pg_net` request ID, the dispatch log accepted the new request, the scheduled worker delivered a fresh local magic link, and the health check passed.
 
 ### Managed Supabase staging
 
 - A dedicated Supabase project in Mumbai is healthy. Public sign-up attempts were denied. The database authorization and scoring checks passed, and row-level security was verified on all 13 private application tables.
 - Chrome connected the production build running on this Mac to managed Supabase Auth, PostgreSQL, Storage, and Realtime. Synthetic users completed magic-link sign-in, individual and CSV invitations, both exam modes, answer persistence and refresh, submission, and CSV/XLSX exports. The private image API and test ownership checks passed.
 - Hosted Supabase Cron finalized a timed-out attempt and published a second attempt's results after the configured release time. The local email sink received one result notification from the queue when the worker was run twice.
+- A completed candidate reauthenticated after archive and opened their published result.
 - The first browser run missed a live update while connecting. The dashboard now waits for the database change feed to confirm readiness and refreshes the persisted snapshot on confirmation. The delayed-confirmation regression passed in Chrome, Firefox, and WebKit. The managed staging smoke test passed with the fix.
 
 ### Hosted launch gate

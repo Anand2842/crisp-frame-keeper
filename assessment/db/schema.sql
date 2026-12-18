@@ -280,6 +280,7 @@ create function public.assessment_maintenance() returns void
 language plpgsql security definer set search_path = pg_catalog as $$
 declare a assessment.test_attempts; t uuid;
 begin
+  if not pg_try_advisory_xact_lock(291441) then return; end if;
   for a in select * from assessment.test_attempts
     where status = 'in_progress' and (expires_at <= clock_timestamp() or (connected and last_activity < clock_timestamp() - interval '45 seconds'))
     order by expires_at limit 500 for update skip locked loop
@@ -293,9 +294,15 @@ begin
     where published_at is null and cancelled_at is null and scheduled_at <= clock_timestamp() loop
     perform assessment.publish_result(t);
   end loop;
-  update assessment.test_invitations i set status = 'expired' from assessment.tests t
-    where t.id = i.test_id and t.status = 'published' and (t.configuration->>'endsAt')::timestamptz <= clock_timestamp()
-      and i.status in ('pending','sent','delivered','opened','accepted');
+  with expired as (
+    update assessment.test_invitations i set status = 'expired' from assessment.tests t
+      where t.id = i.test_id and t.status = 'published' and (t.configuration->>'endsAt')::timestamptz <= clock_timestamp()
+        and i.status in ('pending','sent','delivered','opened','accepted') returning i.test_id
+  ) insert into public.assessment_updates(test_id,event_type)
+    select distinct test_id,'invitation.expired' from expired;
+  delete from assessment.email_jobs j using assessment.test_invitations i
+    where i.id=j.invitation_id and i.status in ('revoked','expired') and j.kind in ('invitation','resend','reminder')
+      and j.sent_at is null and (j.leased_until is null or j.leased_until <= clock_timestamp());
   delete from assessment.login_limits where bucket < clock_timestamp() - interval '2 days';
   delete from public.assessment_updates where created_at < clock_timestamp() - interval '2 days';
 end $$;
@@ -314,7 +321,8 @@ begin
   if m > 5 then return; end if;
   if exists(select 1 from assessment.profiles where email=target and role='admin' and enabled) or exists (
     select 1 from assessment.test_invitations i join assessment.tests t on i.test_id=t.id
-    where i.email=target and i.revoked_at is null and t.status = 'published'
+    where i.email=target and i.revoked_at is null
+      and (t.status='published' or (t.status='archived' and i.status='completed'))
   ) then
     insert into assessment.email_jobs(kind,recipient,dedupe)
       values('signin',target,'signin:' || target || ':' || floor(extract(epoch from clock_timestamp())/60))
@@ -363,9 +371,11 @@ create function public.assessment_jobs(batch_size integer) returns setof assessm
 language sql security definer set search_path = pg_catalog as $$
   update assessment.email_jobs set leased_until=clock_timestamp()+interval '2 minutes', attempts=attempts+1
   where id in (
-    select id from assessment.email_jobs where sent_at is null and attempts < 12
-      and available_at <= clock_timestamp() and (leased_until is null or leased_until <= clock_timestamp())
-    order by available_at limit greatest(1,least(100,batch_size)) for update skip locked
+    select j.id from assessment.email_jobs j where j.sent_at is null and j.attempts < 12
+      and j.available_at <= clock_timestamp() and (j.leased_until is null or j.leased_until <= clock_timestamp())
+      and not exists(select 1 from assessment.test_invitations i where i.id=j.invitation_id
+        and i.status in ('revoked','expired') and j.kind in ('invitation','resend','reminder'))
+    order by j.available_at limit greatest(1,least(100,batch_size)) for update skip locked
   ) returning *
 $$;
 
