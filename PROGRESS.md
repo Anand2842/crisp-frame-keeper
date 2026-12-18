@@ -66,6 +66,7 @@ This checklist tracks the finalized PRD. The verified assessment app is availabl
 - [x] Add direct local demo buttons for administrators and candidates with independent sessions in two browser tabs.
 - [x] Add per-assessment live camera viewing, candidate-controlled sharing, and a gallery in Live monitoring.
 - [x] Verify two simultaneous video-only feeds, stopping one feed, and ending the other on submission.
+- [x] Complete a five-candidate rehearsal against managed Supabase staging.
 - [ ] Verify hosted media connectivity, physical cameras across supported browsers, and camera throughput with a full cohort.
 
 The full Chrome suite passed, including the local camera workflow with two simulated feeds. Firefox passed the ten regular workflows and passed a separate camera rerun with loopback ICE enabled and host-address obfuscation disabled in its isolated test profile. WebKit passed the ten regular workflows. The managed staging app rejected the local demo login route.
@@ -112,7 +113,16 @@ All 200 saved-answer events reached the subscriber and all 200 attempts were sco
 - A completed candidate reauthenticated after archive and opened their published result.
 - The first browser run missed a live update while connecting. The dashboard now waits for the database change feed to confirm readiness and refreshes the persisted snapshot on confirmation. The delayed-confirmation regression passed in Chrome, Firefox, and WebKit. The managed staging smoke test passed with the fix.
 
+### Five-candidate rehearsal
+
+- Published a 40-question synthetic assessment and imported five invitations in one CSV. All five magic links arrived in the test inbox, and all five candidates started and submitted.
+- Chrome played five simultaneous simulated camera feeds. All five saved answers appeared in live monitoring, an individual answer was visible, and the camera feeds closed on submission.
+- All five results stayed hidden until the scheduled release. The five scores matched the test answers, each candidate received one result notification through the test inbox, and both CSV and XLSX reports downloaded.
+- Supabase Auth, PostgreSQL, Realtime, and publication Cron ran on managed staging. The Next.js app, LiveKit media service, and test inbox ran on the Mac.
+- The first rehearsal attempt found the local database unavailable after the Mac ran low on space. After restarting the existing assessment VM, local admin sign-in, the email worker health check, and an existing demo submission were verified.
+
 ### Hosted launch gate
 
 - The only signed-in Vercel team is on Hobby. An approved commercial-use team is pending.
 - Production Supabase provisioning, managed backup and alert configuration, the verified Resend sender, and the designated administrator/test recipient are pending.
+- The first live pilot on participants’ own devices also needs a reachable HTTPS application and LiveKit endpoint, with delivery and camera connectivity verified from the pilot devices.
