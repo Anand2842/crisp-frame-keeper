@@ -1,6 +1,6 @@
 # Employee Aptitude Assessment Platform
 
-This checklist tracks the finalized PRD. A phase is complete after its implementation and acceptance checks pass. GitHub pushes are tracked separately.
+This checklist tracks the finalized PRD. Verified checkpoints are pushed to the [assessment-platform branch](https://github.com/Anand2842/crisp-frame-keeper/tree/assessment-platform). A phase is complete after its implementation and acceptance checks pass.
 
 | Phase | Status | GitHub |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ This checklist tracks the finalized PRD. A phase is complete after its implement
 | 4. Examination engine | Verified locally | `assessment-platform` |
 | 5. Live monitoring | Verified locally | `assessment-platform` |
 | 6. Scoring, results, and export | Verified locally · hosted notifications pending | `assessment-platform` |
-| 7. Hardening and launch | Local checks passed · hosted launch pending | `assessment-platform` |
+| 7. Hardening and launch | Local checks passed · hosted staging provisioned | `assessment-platform` |
 
 ## Phase 1 · Foundation
 
@@ -55,6 +55,8 @@ This checklist tracks the finalized PRD. A phase is complete after its implement
 
 - [x] Run the browser, keyboard, authorization, and 200-candidate load checks.
 - [x] Build for production, audit dependencies, verify a local backup restore, run operational health checks, and push the local release.
+- [x] Provision a dedicated managed Supabase staging project and confirm public Auth sign-up is disabled.
+- [ ] Verify the exam workflow with synthetic candidates on managed Supabase staging.
 - [ ] Provision the dedicated hosted Supabase and Vercel production environment, enable backups and alerts, and connect a verified Resend sender.
 - [ ] Verify the hosted workflow using a designated recipient and record production launch.
 
@@ -93,5 +95,6 @@ All 200 saved-answer events reached the subscriber and all 200 attempts were sco
 
 ### Hosted launch gate
 
+- A dedicated Supabase staging project in Mumbai is healthy. Auth settings confirm public sign-up is disabled. Staging uses synthetic test data.
 - The only signed-in Vercel team is on Hobby. An approved commercial-use team is pending.
 - Production Supabase provisioning, managed backup and alert configuration, the verified Resend sender, and the designated administrator/test recipient are pending.
