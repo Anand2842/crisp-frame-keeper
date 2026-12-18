@@ -24,7 +24,7 @@ function defaultTest(): TestConfiguration {
   return { title: "", description: "", questionCount: 40, durationSeconds: 1800, passingMarks: 20,
     negativeMarking: false, mode: "one", randomization: "fixed", startsAt: start.toISOString(), endsAt: end.toISOString(),
     resultAt: new Date(end.valueOf() + 86_400_000).toISOString(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    simultaneous: true, notify: true, review: false };
+    simultaneous: true, notify: true, review: false, cameraMonitoring: false };
 }
 
 export function TestForm({ test, onSaved, onCancel }: { test?: TestRecord; onSaved: (id: string) => void; onCancel: () => void }) {
@@ -45,7 +45,7 @@ export function TestForm({ test, onSaved, onCancel }: { test?: TestRecord; onSav
         mode: field("mode"), randomization: field("randomization"), negativeMarking: checked("negativeMarking"),
         startsAt: new Date(field("startsAt")).toISOString(), endsAt: new Date(field("endsAt")).toISOString(),
         resultAt: field("resultAt") ? zonedTimestamp(field("resultAt"), field("timezone")) : null, timezone: field("timezone"),
-        simultaneous: checked("simultaneous"), notify: checked("notify"), review: checked("review"),
+        simultaneous: checked("simultaneous"), notify: checked("notify"), review: checked("review"), cameraMonitoring: checked("cameraMonitoring"),
       };
       const result = test
         ? await send<{ id: string }>("admin/tests/" + test.id, { configuration, revision: test.revision }, "PATCH")
@@ -73,6 +73,7 @@ export function TestForm({ test, onSaved, onCancel }: { test?: TestRecord; onSav
       <label>Result release timezone<input name="timezone" defaultValue={config.timezone} required placeholder="Asia/Kolkata" /></label>
     </div>
     <div className="row">
+      <label className="check"><input type="checkbox" name="cameraMonitoring" defaultChecked={config.cameraMonitoring} /> Allow live camera viewing</label>
       <label className="check"><input type="checkbox" name="simultaneous" defaultChecked={config.simultaneous} /> Release together after closing</label>
       <label className="check"><input type="checkbox" name="notify" defaultChecked={config.notify} /> Email results notification</label>
       <label className="check"><input type="checkbox" name="review" defaultChecked={config.review} /> Allow detailed answer review</label>

@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { answer, activity, configuration, email, invite, question, release, uuid } from "../../../../lib/validation";
-import { ApiError, rpc, session, setting, signOut, verify } from "../../../../lib/supabase";
+import { ApiError, rpc, service, session, setting, signOut, verify } from "../../../../lib/supabase";
+import { demoCandidateOrigin, demoEmails, demoRole } from "../../../../lib/demo";
+import { cameraAccess } from "../../../../lib/camera";
 import { exportRows, importRows } from "../../../../lib/spreadsheets";
 import { processJobs, verifyCron } from "../../../../lib/jobs";
 import { readImage, uploadImage } from "../../../../lib/media";
@@ -23,6 +25,7 @@ const routes = {
     ["GET invitations", "invitations"], ["POST invitations", "invite"], ["POST invitations/import", "invite_import"],
     ["DELETE invitations/*", "revoke"], ["POST invitations/*/resend", "resend"], ["POST invitations/*/remind", "remind"],
     ["GET attempts/*", "attempt"], ["GET attempts/*/answers", "answers"], ["GET attempts/*/activity", "activity"],
+    ["POST tests/*/camera", "camera"],
     ["GET question-bank", "bank"], ["POST question-bank", "bank_save"], ["PATCH question-bank/*", "bank_save"],
     ["DELETE question-bank/*", "bank_delete"], ["PATCH questions/*", "question_replace"], ["DELETE questions/*", "question_delete"],
     ["GET audit", "audit"], ["GET administrators", "administrators"], ["PUT administrators/*", "administrator"],
@@ -31,7 +34,7 @@ const routes = {
     ["GET tests", "tests"], ["GET tests/*/instructions", "instructions"], ["POST tests/*/start", "start"],
     ["GET attempts/*", "resume"], ["GET attempts/*/questions", "questions"], ["PUT attempts/*/answers/*", "answer"],
     ["POST attempts/*/submit", "submit"], ["POST attempts/*/activity", "activity"], ["GET results", "results"],
-    ["GET results/*", "result"],
+    ["GET results/*", "result"], ["POST attempts/*/camera", "camera"],
   ]),
 };
 
@@ -89,7 +92,9 @@ async function handle(request: Request, { params }: Params): Promise<Response> {
       return json(await processJobs());
     }
     if (area === "webhooks" && endpoint === "resend" && method === "POST") return json(await acceptDelivery(request));
-    if (method !== "GET" && request.headers.get("Origin") !== new URL(setting("APP_ORIGIN")).origin)
+    const demo = demoRole(request.headers.get("host"));
+    const origin = demo === "candidate" ? demoCandidateOrigin : new URL(setting("APP_ORIGIN")).origin;
+    if (method !== "GET" && request.headers.get("Origin") !== origin)
       throw new ApiError("BAD_ORIGIN", 403);
     if (area === "media" && method === "GET" && segments.length === 1) {
       return await readImage((await session()).profile.id, uuid.parse(segments[0]));
@@ -99,6 +104,14 @@ async function handle(request: Request, { params }: Params): Promise<Response> {
       return json(await uploadImage((await file(request, 2_020_000)).upload), 201);
     }
     if (area === "auth") {
+      if (endpoint === "demo" && method === "POST" && demo) {
+        const link = await service<{ hashed_token?: string; properties?: { hashed_token?: string } }>(
+          "/auth/v1/admin/generate_link", { type: "magiclink", email: demoEmails[demo] },
+        );
+        const token = link.hashed_token ?? link.properties?.hashed_token;
+        if (!token) throw new ApiError("AUTH_INVALID", 401);
+        return json(await verify(token));
+      }
       if (endpoint === "request-link" && method === "POST") {
         const target = z.object({ email }).parse(await body(request));
         const trustedHeader = process.env.TRUSTED_CLIENT_IP_HEADER;
@@ -129,6 +142,7 @@ async function handle(request: Request, { params }: Params): Promise<Response> {
     if (!action) throw new ApiError("NOT_FOUND", 404);
     const { profile, device } = await session(false, area === "candidate");
     if (profile.role !== area) throw new ApiError("FORBIDDEN", 403);
+    if (action === "camera") return json(await cameraAccess(profile.id, device, area, uuid.parse(segments[1])));
     const base = { actor: profile.id, action, target: segments[1] && uuid.safeParse(segments[1]).success ? segments[1] : null };
     let target = base.target;
     let payload: unknown = { offset: offset.parse(url.searchParams.get("offset") ?? "0") };

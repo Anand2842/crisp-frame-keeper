@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { dateTime, message, request, requestPages, send } from "../lib/client";
 import type { Profile } from "../lib/supabase";
+import { demoTestTitle } from "../lib/demo";
 import { ImportForm, QuestionForm, TestEditor, TestForm, type SavedQuestion, type TestDetail, type TestRecord } from "./test-editor";
 import { Live } from "./live";
 import { Results } from "./results";
@@ -20,8 +21,8 @@ export type LiveRow = {
 type Page = typeof pages[number];
 const pages = ["Overview", "Tests", "Question bank", "Candidates", "Invitations", "Live monitoring", "Results", "Reports", "Audit logs", "Settings"] as const;
 
-export function Admin() {
-  const [page, setPage] = useState<Page>("Overview");
+export function Admin({ demo = false }: { demo?: boolean }) {
+  const [page, setPage] = useState<Page>(demo ? "Live monitoring" : "Overview");
   const [tests, setTests] = useState<TestRecord[]>([]);
   const [bank, setBank] = useState<SavedQuestion[]>([]);
   const [activeId, setActiveId] = useState("");
@@ -30,7 +31,8 @@ export function Admin() {
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [testRequest, setTestRequest] = useState(0);
-  const testId = activeId || tests[0]?.id || "";
+  const testId = activeId || (demo && tests.find((test) => test.configuration.title === demoTestTitle)?.id) || tests[0]?.id || "";
+  const cameraEnabled = Boolean(tests.find((test) => test.id === testId)?.configuration.cameraMonitoring);
   const reload = useCallback(async () => {
     try {
       const [received, saved] = await Promise.all([
@@ -79,7 +81,7 @@ export function Admin() {
       {page === "Question bank" && <Bank questions={bank} onReload={reload} />}
       {page === "Candidates" && testId && <Invitations key={testId} testId={testId} readOnly />}
       {page === "Invitations" && testId && <Invitations key={testId} testId={testId} />}
-      {page === "Live monitoring" && testId && <Live key={testId} testId={testId} />}
+      {page === "Live monitoring" && testId && <Live key={testId} testId={testId} cameraEnabled={cameraEnabled} showCameras={demo && cameraEnabled} />}
       {(page === "Results" || page === "Reports") && detailCurrent && <Results key={detailCurrent.id} test={detailCurrent} refresh={reload} />}
       {page === "Audit logs" && <Audit />}
       {page === "Settings" && <Settings />}

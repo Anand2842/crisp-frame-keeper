@@ -17,6 +17,7 @@ export const configuration = z.object({
   durationSeconds: z.number().int().min(60).max(28800), passingMarks: z.number().min(0).max(200000),
   negativeMarking: z.boolean(), mode: z.enum(["one", "all"]),
   randomization: z.enum(["fixed", "questions", "questions_options"]),
+  cameraMonitoring: z.boolean().default(false),
   startsAt: timestamp, endsAt: timestamp, resultAt: timestamp.nullable(),
   timezone, simultaneous: z.boolean(), notify: z.boolean(), review: z.boolean(),
 }).superRefine((test, ctx) => {

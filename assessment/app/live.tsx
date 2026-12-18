@@ -1,10 +1,13 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { createClient } from "@supabase/supabase-js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { dateTime, message, request, requestPages } from "../lib/client";
 import type { SafeQuestion, Answer } from "../lib/validation";
 import type { LiveRow } from "./admin";
+
+const CameraWall = dynamic(() => import("./cameras").then((module) => module.CameraWall), { ssr: false });
 
 type Individual = {
   candidate: string; status: string; connected: boolean; startedAt: string; expiresAt: string; lastActivity: string;
@@ -33,7 +36,7 @@ function status(row: LiveRow) {
   return row.status === "revoked" ? "Revoked" : "Not started";
 }
 
-export function Live({ testId }: { testId: string }) {
+export function Live({ testId, cameraEnabled, showCameras }: { testId: string; cameraEnabled: boolean; showCameras: boolean }) {
   const [rows, setRows] = useState<LiveRow[]>([]);
   const [selected, setSelected] = useState("");
   const [details, setDetails] = useState<Individual>();
@@ -46,6 +49,7 @@ export function Live({ testId }: { testId: string }) {
   const [sort, setSort] = useState("name");
   const [now, setNow] = useState(Date.now());
   const [skew, setSkew] = useState(0);
+  const [cameras, setCameras] = useState(showCameras);
   const selection = useRef("");
   const generation = useRef(0);
 
@@ -168,10 +172,15 @@ export function Live({ testId }: { testId: string }) {
   ];
 
   return <>
-    <div className="row between"><p className="muted">Candidate progress and persisted answers</p><span className="pill" role="status">{connection}</span></div>
+    <div className="row between">{cameraEnabled ? <div className="row" aria-label="Monitoring view">
+      <button type="button" className={cameras ? "secondary" : undefined} aria-pressed={!cameras} onClick={() => setCameras(false)}>Progress and answers</button>
+      <button type="button" className={cameras ? undefined : "secondary"} aria-pressed={cameras} onClick={() => setCameras(true)}>Live cameras</button>
+    </div> : <p className="muted">Candidate progress and persisted answers</p>}<span className="pill" role="status">{connection}</span></div>
     <div className="grid monitoring-metrics">{metrics.map(([label, count]) => <div className="card metric" key={label}><span className="small muted">{label}</span><strong>{count}</strong></div>)}</div>
     {error && <p role="alert" className="alert">{error}</p>}
-    <section className="card stack">
+    {cameras && cameraEnabled ? <CameraWall testId={testId} candidates={rows.flatMap((row) =>
+      row.attemptId && row.attemptStatus === "in_progress" && row.expiresAt && Date.parse(row.expiresAt) > now + skew
+        ? [{ attemptId: row.attemptId, name: row.name }] : [])} /> : <><section className="card stack">
       <div className="grid">
         <label>Search name or ID<input value={search} onChange={(event) => setSearch(event.target.value)} /></label>
         <label>Status<select value={filter} onChange={(event) => setFilter(event.target.value as typeof filter)}>
@@ -207,6 +216,6 @@ export function Live({ testId }: { testId: string }) {
         <ol className="list">{activity.map((event) => <li key={event.id}>{dateTime(event.created_at)} · {event.event_type.replaceAll(".", " ").replaceAll("_", " ")}
           {event.question_id ? ` · Question ${details.questions.findIndex((q) => q.id === event.question_id) + 1}` : ""}</li>)}</ol>
       </>}
-    </section>}
+    </section>}</>}
   </>;
 }

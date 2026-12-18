@@ -19,6 +19,11 @@ async function jobs(api: APIRequestContext) {
   expect(response.ok(), await response.text()).toBeTruthy();
   return (await response.json()).data as { processed: number; failures: number };
 }
+async function confirmLink(page: Page, link: string) {
+  await page.goto(link);
+  await page.getByRole("button", { name: "Continue to Aptitude" }).click();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+}
 async function magicLink(page: Page, email: string, requestLink = true) {
   if (requestLink) {
     await page.goto("/");
@@ -32,9 +37,7 @@ async function magicLink(page: Page, email: string, requestLink = true) {
   expect(emails.length, `email for ${email}`).toBeGreaterThan(0);
   const link = emails.at(-1)!.text.match(/http:\/\/localhost:3000\/confirm#token=[\w-]+/)?.[0];
   expect(link).toBeTruthy();
-  await page.goto(link!);
-  await page.getByRole("button", { name: "Continue to Aptitude" }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await confirmLink(page, link!);
   return link!;
 }
 async function api<T>(page: Page, path: string, data?: unknown, method = data === undefined ? "GET" : "POST") {
@@ -43,14 +46,14 @@ async function api<T>(page: Page, path: string, data?: unknown, method = data ==
   expect(response.ok(), `${method} ${path} ${JSON.stringify(envelope)}`).toBeTruthy();
   return envelope.data as T;
 }
-async function makeTest(admin: Page, mode: "one" | "all", size: number) {
+async function makeTest(admin: Page, mode: "one" | "all", size: number, cameraMonitoring = false) {
   const title = `Assessment ${tag} ${mode}`;
   const configuration = {
     title, description: "Choose carefully and submit.", questionCount: size, durationSeconds: 1800,
     passingMarks: 1, negativeMarking: true, mode, randomization: "fixed",
     startsAt: new Date(Date.now() - 60000).toISOString(), endsAt: new Date(Date.now() + 3_600_000).toISOString(),
     resultAt: new Date(Date.now() + 3_600_000).toISOString(), timezone: "Asia/Kolkata",
-    simultaneous: false, notify: true, review: true,
+    simultaneous: false, notify: true, review: true, cameraMonitoring,
   };
   const { id } = await api<{ id: string }>(admin, "admin/tests", configuration);
   const csv = "text,type,options,correct,marks,negative,explanation\n" +
@@ -93,14 +96,39 @@ test("foundation separates roles and consumes a magic link once", async ({ brows
   await incognito.close();
 });
 
-async function startCandidate(browser: Browser, assessmentId: string, suffix: string) {
+test("demo buttons open separate admin and candidate sessions in the same browser", async ({ browser }) => {
+  test.skip(process.env.ENABLE_LOCAL_DEMO !== "true", "Requires the local demo accounts and practice assessment.");
+  const context = await browser.newContext();
+  try {
+    const monitor = await context.newPage();
+    await monitor.goto(origin);
+    const blocked = await monitor.request.post("/api/v1/auth/demo", { headers: { Origin: "https://other.example" } });
+    expect(blocked.status()).toBe(403);
+    await monitor.getByRole("button", { name: "Open admin demo", exact: true }).click();
+    await expect(monitor.getByRole("heading", { name: "Live monitoring", exact: true })).toBeVisible();
+    const [candidate] = await Promise.all([
+      context.waitForEvent("page"), monitor.getByRole("link", { name: "Open candidate demo", exact: true }).click(),
+    ]);
+    await expect(candidate.getByRole("heading", { name: "Your assessments" })).toBeVisible();
+    expect((await monitor.request.get("/api/v1/admin/tests")).status()).toBe(200);
+    expect((await candidate.request.get(new URL("/api/v1/admin/tests", candidate.url()).href)).status()).toBe(403);
+  } finally { await context.close(); }
+});
+
+async function startCandidate(browser: Browser, assessmentId: string, suffix: string, useInbox = true) {
   const email = `candidate-${tag}-${suffix}@example.test`;
   await api(admin, "admin/invitations", { testId: assessmentId, candidates: [
     { name: "Candidate " + suffix, email, department: "Operations", employeeId: "EMP-" + suffix },
   ] });
   const context = await browser.newContext();
   const page = await context.newPage();
-  await magicLink(page, email, false);
+  if (useInbox) await magicLink(page, email, false);
+  else {
+    const service = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
+    const link = await service.auth.admin.generateLink({ type: "magiclink", email });
+    if (link.error) throw link.error;
+    await confirmLink(page, `${origin}/confirm#token=${encodeURIComponent(link.data.properties.hashed_token)}`);
+  }
   const forbidden = await page.request.get("/api/v1/admin/tests");
   expect(forbidden.status()).toBe(403);
   await page.getByRole("button", { name: "View instructions" }).click();
@@ -129,7 +157,7 @@ test("40-question one-by-one exam recovers offline and updates admin live", asyn
       socket.send(message);
     });
   });
-  await admin.getByRole("button", { name: "Live monitoring" }).click();
+  await admin.getByRole("button", { name: "Live monitoring", exact: true }).click();
   await admin.getByRole("combobox", { name: "Assessment", exact: true }).selectOption(assessment.id);
   await expect.poll(() => Boolean(confirmSubscription), { timeout: 15000 }).toBe(true);
   try {
@@ -218,6 +246,47 @@ test("all-at-once presentation and automatic deadline submission", async ({ brow
   expect(finalized.status).toBe("expired");
   expect(Object.keys(finalized.answers)).toHaveLength(1);
   await context.close();
+});
+
+test.describe("live cameras", () => {
+  test("two video-only feeds reach the administrator after consent and stop separately", async ({ browser, browserName }) => {
+    test.skip(browserName === "webkit" || !process.env.LIVEKIT_URL, "Requires a synthetic camera and the local video server.");
+    const assessment = await makeTest(admin, "one", 2, true);
+    const first = await startCandidate(browser, assessment.id, "camera-one", false);
+    const second = await startCandidate(browser, assessment.id, "camera-two", false);
+    try {
+      const denied = await first.page.request.post(`/api/v1/candidate/attempts/${second.attempt}/camera`, { headers: { Origin: origin } });
+      expect(denied.status()).toBe(404);
+      const viewDenied = await first.page.request.post(`/api/v1/admin/tests/${assessment.id}/camera`, { headers: { Origin: origin } });
+      expect(viewDenied.status()).toBe(403);
+      const candidateAccess = await api<{ token: string }>(first.page, `candidate/attempts/${first.attempt}/camera`, {});
+      const candidateGrant = JSON.parse(Buffer.from(candidateAccess.token.split(".")[1], "base64url").toString()).video;
+      expect(candidateGrant).toMatchObject({ canPublish: true, canSubscribe: false, canPublishData: false, canPublishSources: ["camera"] });
+      const adminAccess = await api<{ token: string }>(admin, `admin/tests/${assessment.id}/camera`, {});
+      const adminGrant = JSON.parse(Buffer.from(adminAccess.token.split(".")[1], "base64url").toString()).video;
+      expect(adminGrant).toMatchObject({ canPublish: false, canSubscribe: true, canPublishData: false });
+      await admin.getByRole("button", { name: "Live monitoring", exact: true }).click();
+      await admin.getByRole("combobox", { name: "Assessment", exact: true }).selectOption(assessment.id);
+      await admin.getByRole("button", { name: "Live cameras", exact: true }).click();
+      const gallery = admin.getByRole("region", { name: "Live participant cameras" });
+      await expect(gallery.getByText("Camera off", { exact: true })).toHaveCount(2);
+      await Promise.all([first.page, second.page].map((page) => page.getByRole("button", { name: "Share camera", exact: true }).click()));
+      await expect(first.page.getByText("Camera sharing is on", { exact: true })).toBeVisible({ timeout: 20000 });
+      await expect(second.page.getByText("Camera sharing is on", { exact: true })).toBeVisible({ timeout: 20000 });
+      await expect.poll(() => gallery.locator("video").evaluateAll((videos) => videos.filter((item) => {
+        const video = item as HTMLVideoElement;
+        return video.videoWidth > 0 && video.srcObject instanceof MediaStream && video.srcObject.getAudioTracks().length === 0;
+      }).length), { timeout: 20000 }).toBe(2);
+      await first.page.getByRole("button", { name: "Stop sharing", exact: true }).click();
+      await expect(gallery.getByRole("article", { name: "Candidate camera-one" }).getByText("Camera off")).toBeVisible();
+      await expect(gallery.locator("video")).toHaveCount(1);
+      await second.page.getByRole("button", { name: "Submit assessment" }).click();
+      await second.page.getByRole("button", { name: "Confirm submission" }).click();
+      await expect(second.page.getByRole("heading", { name: "Submission confirmed" })).toBeVisible();
+      await expect(gallery.locator("video")).toHaveCount(0);
+      expect((await second.page.request.post(`/api/v1/candidate/attempts/${second.attempt}/camera`, { headers: { Origin: origin } })).status()).toBe(409);
+    } finally { await first.context.close(); await second.context.close(); }
+  });
 });
 
 test("start retries remain responsive during finalization and staggered release preserves exam availability", async ({ browser }) => {

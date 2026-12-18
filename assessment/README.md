@@ -48,7 +48,15 @@ In a second Terminal window, run the local email sink. This Mac’s Supabase Cro
 node test/email-sink.mjs
 ```
 
-The local app is at [localhost:3000](http://localhost:3000). For the local demo administrator, request a sign-in link for `admin@aptitude.test` and open the [demo inbox](http://127.0.0.1:43994/preview?to=admin%40aptitude.test). For an invited test candidate, open the same inbox URL with the candidate’s email in the `to` parameter. The demo includes a published practice assessment and an invitation for `employee@aptitude.test`. The demo inbox accepts local test messages only. Real employee delivery requires Resend.
+Open the local demo in Chrome. Select **Open admin demo**, then **Open candidate demo** to open the practice assessment in a second tab. The demo uses separate browser sessions so both roles can run side by side. The buttons require this Mac’s synthetic accounts, the local Supabase stack and test inbox, and `ENABLE_LOCAL_DEMO=true` in `.env.local`. [Open the local demo](http://localhost:3000)
+
+To test the regular email flow on this Mac, use `admin@aptitude.test` or `employee@aptitude.test` and open the [admin inbox](http://127.0.0.1:43994/preview?to=admin%40aptitude.test) or the [candidate inbox](http://127.0.0.1:43994/preview?to=employee%40aptitude.test). Real employee delivery requires Resend.
+
+### Live cameras
+
+Enable **Allow live camera viewing** in a draft before publishing. During the exam, the candidate clicks **Share camera** and grants camera permission. In the admin tab, select the assessment under **Live monitoring** and click **Live cameras**. The gallery shows active participants and plays the camera tiles in view. Video sharing ends when the candidate stops sharing, leaves the exam, or submits.
+
+Live video uses a LiveKit server. On this Mac, the local service listens on `ws://127.0.0.1:7880` and its private configuration is in the ignored `.local-supabase/livekit/` directory. To restart it, run `.local-supabase/livekit/livekit-server --config .local-supabase/livekit/config.yaml` from this directory. For a hosted deployment, set `LIVEKIT_URL` to the secure WebSocket endpoint and add its `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` as server environment variables. Verify candidate and administrator media connectivity from their actual networks before enabling camera viewing in employee tests. [LiveKit deployment documentation](https://docs.livekit.io/transport/self-hosting/deployment/)
 
 ### Run the acceptance checks
 

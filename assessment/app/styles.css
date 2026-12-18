@@ -48,6 +48,7 @@ main.wrap { max-width: 1320px; padding: 2rem 1.25rem; margin: 0 auto; }
 .good { padding: .7rem .8rem; border-radius: 7px; background: var(--accent-soft); color: #164b46; }
 .auth-wrap { min-height: calc(100dvh - 58px); display: grid; place-content: center; padding: 1.25rem; }
 .auth-card { width: min(440px, calc(100vw - 2.5rem)); padding: 1.65rem; border-top: 4px solid var(--accent); }
+.demo-entry { padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
 .grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 210px),1fr)); gap: .9rem; }
 .table-wrap { overflow: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: .88rem; }
@@ -79,6 +80,10 @@ main.exam-layout { max-width: 1160px; display: grid; grid-template-columns: minm
 .exam-clock strong { font-family: ui-monospace, monospace; font-size: 2rem; line-height: 1.2; }
 .exam-question { scroll-margin-top: 1rem; }
 .question-image { max-width: 100%; max-height: 380px; object-fit: contain; object-position: left; }
+.camera-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%, 220px),1fr)); align-items: start; }
+.camera-video, .camera-placeholder { width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; background: var(--navy); }
+.camera-video { display: block; object-fit: contain; }
+.camera-placeholder { display: grid; place-items: center; color: white; font-size: .85rem; }
 .choice { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: .7rem; gap: .7rem; cursor: pointer; }
 .choice:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .navigation-panel { position: sticky; top: 1rem; }

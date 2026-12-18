@@ -1,9 +1,12 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { dateTime, message, RequestError, request, send } from "../lib/client";
 import type { Profile } from "../lib/supabase";
 import type { Answer, SafeQuestion, TestConfiguration } from "../lib/validation";
+
+const ShareCamera = dynamic(() => import("./cameras").then((module) => module.ShareCamera), { ssr: false });
 
 type Assigned = {
   id: string; status: string; test: TestConfiguration; attempt: string | null;
@@ -117,7 +120,8 @@ export function Candidate({ profile }: { profile: Profile }) {
       <header className="stack compact"><p className="eyebrow">Employee assessments</p><h1>Your assessments</h1>
         <p className="muted">{profile.full_name}{profile.employee_id ? ` · ${profile.employee_id}` : ""}</p></header>
       {loading ? <p role="status">Loading assessments…</p> : !tests.length && <p className="card muted">No assessment is assigned to this account.</p>}
-      {tests.map((test) => <section key={test.id} className="card stack">
+      {[...tests].sort((a, b) => Number(a.attemptStatus === "submitted" || a.attemptStatus === "expired") -
+        Number(b.attemptStatus === "submitted" || b.attemptStatus === "expired")).map((test) => <section key={test.id} className="card stack">
         <div className="row between"><h2>{test.test.title}</h2><span className="pill">{(test.attemptStatus ?? test.status).replaceAll("_", " ")}</span></div>
         {test.test.description && <p className="muted">{test.test.description}</p>}
         <p>{test.test.questionCount} questions · {test.test.durationSeconds / 60} minutes</p>
@@ -141,6 +145,7 @@ export function Candidate({ profile }: { profile: Profile }) {
         <li>Answers save automatically. Wait for the saved confirmation before submitting.</li>
         <li>The timer continues during a refresh, browser closure, or loss of connection. Use this browser to resume.</li>
         <li>At the deadline the server submits the answers it has saved. You cannot change answers after submission.</li>
+        {instructions.cameraMonitoring && <li>You can share your camera with the exam administrator after starting. You control when sharing starts and stops.</li>}
       </ul>
       <p className="muted">Available {dateTime(instructions.startsAt)} to {dateTime(instructions.endsAt)}</p>
       <label className="check"><input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />
@@ -429,13 +434,16 @@ function Exam({ attempt, profile, questions, onEnd }: {
         <button className="secondary" disabled={index === total - 1} onClick={() => go(index + 1)}>Next</button>
       </div>}
     </section>
-    <aside className="card stack navigation-panel">
-      <h2>Questions</h2>
-      <progress value={count} max={total || 1} aria-label="Assessment progress" />
-      <p className="small">{count} answered · {total - count} unanswered</p>
-      <div className="question-numbers">{questions.map((q, position) => <button key={q.id} type="button"
-        aria-current={position === index ? "step" : undefined} aria-label={`Question ${position + 1}, ${answered(values[q.id]?.value) ? "answered" : "unanswered"}`}
-        className={answered(values[q.id]?.value) ? "number answered" : "number"} onClick={() => go(position)}>{position + 1}</button>)}</div>
+    <aside className="stack navigation-panel">
+      <section className="card stack">
+        <h2>Questions</h2>
+        <progress value={count} max={total || 1} aria-label="Assessment progress" />
+        <p className="small">{count} answered · {total - count} unanswered</p>
+        <div className="question-numbers">{questions.map((q, position) => <button key={q.id} type="button"
+          aria-current={position === index ? "step" : undefined} aria-label={`Question ${position + 1}, ${answered(values[q.id]?.value) ? "answered" : "unanswered"}`}
+          className={answered(values[q.id]?.value) ? "number answered" : "number"} onClick={() => go(position)}>{position + 1}</button>)}</div>
+      </section>
+      {attempt.test.cameraMonitoring && <ShareCamera attemptId={attempt.id} ended={timeLeft <= 0} />}
     </aside>
     <footer className="card exam-footer row between">
       <p aria-live="polite" className="small">{state}{state === "Save failed" && <button className="text-button" onClick={() => flush()}>Retry</button>}</p>

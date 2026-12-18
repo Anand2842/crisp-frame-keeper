@@ -61,6 +61,15 @@ This checklist tracks the finalized PRD. The verified assessment app is availabl
 - [ ] Provision the dedicated hosted Supabase and Vercel production environment, enable backups and alerts, and connect a verified Resend sender.
 - [ ] Verify the hosted workflow using a designated recipient and record production launch.
 
+## Demo access and live cameras
+
+- [x] Add direct local demo buttons for administrators and candidates with independent sessions in two browser tabs.
+- [x] Add per-assessment live camera viewing, candidate-controlled sharing, and a gallery in Live monitoring.
+- [x] Verify two simultaneous video-only feeds, stopping one feed, and ending the other on submission.
+- [ ] Verify hosted media connectivity, physical cameras across supported browsers, and camera throughput with a full cohort.
+
+The full Chrome suite passed, including the local camera workflow with two simulated feeds. Firefox passed the ten regular workflows and passed a separate camera rerun with loopback ICE enabled and host-address obfuscation disabled in its isolated test profile. WebKit passed the ten regular workflows. The managed staging app rejected the local demo login route.
+
 ## Verification log
 
 - Foundation passed on the isolated local Supabase project. SQL checks confirmed RLS and private data boundaries. Chrome verified admin sign-in, magic-link single use, unauthenticated access rejection, and cross-origin mutation rejection.
