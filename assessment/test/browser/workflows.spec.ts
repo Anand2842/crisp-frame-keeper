@@ -46,14 +46,15 @@ async function api<T>(page: Page, path: string, data?: unknown, method = data ==
   expect(response.ok(), `${method} ${path} ${JSON.stringify(envelope)}`).toBeTruthy();
   return envelope.data as T;
 }
-async function makeTest(admin: Page, mode: "one" | "all", size: number, cameraMonitoring = false) {
+async function makeTest(admin: Page, mode: "one" | "all", size: number,
+  camera: { cameraMonitoring?: boolean; requireCamera?: boolean } = {}) {
   const title = `Assessment ${tag} ${mode}`;
   const configuration = {
     title, description: "Choose carefully and submit.", questionCount: size, durationSeconds: 1800,
     passingMarks: 1, negativeMarking: true, mode, randomization: "fixed",
     startsAt: new Date(Date.now() - 60000).toISOString(), endsAt: new Date(Date.now() + 3_600_000).toISOString(),
     resultAt: new Date(Date.now() + 3_600_000).toISOString(), timezone: "Asia/Kolkata",
-    simultaneous: false, notify: true, review: true, cameraMonitoring,
+    simultaneous: false, notify: true, review: true, ...camera,
   };
   const { id } = await api<{ id: string }>(admin, "admin/tests", configuration);
   const csv = "text,type,options,correct,marks,negative,explanation\n" +
@@ -115,7 +116,7 @@ test("demo buttons open separate admin and candidate sessions in the same browse
   } finally { await context.close(); }
 });
 
-async function startCandidate(browser: Browser, assessmentId: string, suffix: string, useInbox = true) {
+async function invitedCandidate(browser: Browser, assessmentId: string, suffix: string, useInbox = true) {
   const email = `candidate-${tag}-${suffix}@example.test`;
   await api(admin, "admin/invitations", { testId: assessmentId, candidates: [
     { name: "Candidate " + suffix, email, department: "Operations", employeeId: "EMP-" + suffix },
@@ -131,6 +132,11 @@ async function startCandidate(browser: Browser, assessmentId: string, suffix: st
   }
   const forbidden = await page.request.get("/api/v1/admin/tests");
   expect(forbidden.status()).toBe(403);
+  return { page, context, email };
+}
+
+async function startCandidate(browser: Browser, assessmentId: string, suffix: string, useInbox = true) {
+  const { page, context, email } = await invitedCandidate(browser, assessmentId, suffix, useInbox);
   await page.getByRole("button", { name: "View instructions" }).click();
   await page.getByRole("checkbox", { name: "I have read" }).check();
   await page.getByRole("button", { name: "Start assessment" }).click();
@@ -251,7 +257,7 @@ test("all-at-once presentation and automatic deadline submission", async ({ brow
 test.describe("live cameras", () => {
   test("two video-only feeds reach the administrator after consent and stop separately", async ({ browser, browserName }) => {
     test.skip(browserName === "webkit" || !process.env.LIVEKIT_URL, "Requires a synthetic camera and the local video server.");
-    const assessment = await makeTest(admin, "one", 2, true);
+    const assessment = await makeTest(admin, "one", 2, { cameraMonitoring: true });
     const first = await startCandidate(browser, assessment.id, "camera-one", false);
     const second = await startCandidate(browser, assessment.id, "camera-two", false);
     try {
@@ -286,6 +292,170 @@ test.describe("live cameras", () => {
       await expect(gallery.locator("video")).toHaveCount(0);
       expect((await second.page.request.post(`/api/v1/candidate/attempts/${second.attempt}/camera`, { headers: { Origin: origin } })).status()).toBe(409);
     } finally { await first.context.close(); await second.context.close(); }
+  });
+
+  test("required camera gates questions and answers through interruption, refresh, and recovery", async ({ browser, browserName }) => {
+    test.skip(browserName === "webkit" || !process.env.LIVEKIT_URL, "Requires a synthetic camera and the local video server.");
+    const { id } = await makeTest(admin, "all", 3, { requireCamera: true });
+    const { page, context, email } = await invitedCandidate(browser, id, "required-camera", false);
+    const camera = `candidate/tests/${id}/camera`;
+    const start = page.getByRole("button", { name: "Start assessment", exact: true });
+    const question = page.locator("fieldset.exam-question");
+    try {
+      await page.getByRole("button", { name: "View instructions", exact: true }).click();
+      await page.getByRole("checkbox", { name: "I have read" }).check();
+      await expect(start).toBeDisabled();
+      const rejectStart = await page.request.post(`/api/v1/candidate/tests/${id}/start`, {
+        headers: { Origin: origin }, data: { acknowledged: true },
+      });
+      expect((await rejectStart.json()).error.code).toBe("CAMERA_REQUIRED");
+      await page.evaluate(() => {
+        const getUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+        navigator.mediaDevices.getUserMedia = () => {
+          navigator.mediaDevices.getUserMedia = getUserMedia;
+          return Promise.reject(new DOMException("Test camera denied", "NotAllowedError"));
+        };
+      });
+      await page.getByRole("button", { name: "Share camera", exact: true }).click();
+      await expect(page.getByRole("alert").filter({ hasText: /Camera permission is blocked/ })).toBeVisible();
+      await expect(start).toBeDisabled();
+      await api(page, camera, undefined, "POST");
+      expect((await api<{ state: string }>(page, camera, undefined, "PUT")).state).toBe("waiting");
+
+      await page.getByRole("button", { name: "Share camera", exact: true }).click();
+      await expect(page.getByText("Camera verified", { exact: true })).toBeVisible({ timeout: 20000 });
+      const video = page.getByLabel("Your camera preview");
+      const trackId = () => video.evaluate((element: HTMLVideoElement) => (element.srcObject as MediaStream).getVideoTracks()[0].id);
+      const preview = await trackId();
+      await start.click();
+      await expect(question).toHaveCount(1);
+      expect(await trackId()).toBe(preview);
+      const [{ attempt }] = await api<Array<{ attempt: string }>>(page, "candidate/tests");
+      const path = `candidate/attempts/${attempt}`;
+      const baseline = await api<{ expiresAt: string; test: { mode: string; randomization: string } }>(page, path);
+      expect(baseline.test).toMatchObject({ mode: "one", randomization: "questions_options" });
+      const questions = await api<Array<{ id: string; options: Array<{ id: string; text: string }> }>>(page, path + "/questions");
+      await expect(question).toContainText(attempt);
+      await question.getByRole("radio", { name: "Yes", exact: true }).check();
+      await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+      await question.dispatchEvent("copy");
+      await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", { configurable: true, value: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+        Reflect.deleteProperty(document, "hidden");
+      });
+      if (await page.evaluate(() => Boolean(document.fullscreenElement))) {
+        await page.evaluate(() => document.exitFullscreen());
+        await expect.poll(() => sql(`select count(*) from assessment.candidate_activity where attempt_id='${attempt}' and event_type='integrity.fullscreen_exit'`)).toBe("1");
+      }
+
+      const other = await browser.newPage();
+      try {
+        await magicLink(other, email);
+        const denied = await other.request.post(`/api/v1/${camera}`, { headers: { Origin: origin } });
+        expect((await denied.json()).error.code).toBe("SESSION_CONFLICT");
+      } finally { await other.close(); }
+
+      await page.route(`**/api/v1/${camera}`, (route) => route.request().method() === "PUT" ? route.abort() : route.continue());
+      await expect(page.getByRole("heading", { name: "Questions locked", exact: true })).toBeVisible();
+      await expect(question).toHaveCount(0);
+      await expect.poll(async () => (await page.request.get(`/api/v1/${path}/questions`)).status(), { timeout: 15000 }).toBe(409);
+      const blocked = await page.request.put(`/api/v1/${path}/answers/${questions[0].id}`, {
+        headers: { Origin: origin }, data: { value: null, version: 2 },
+      });
+      expect((await blocked.json()).error.code).toBe("CAMERA_REQUIRED");
+      const timer = page.getByLabel("Time remaining");
+      const remaining = await timer.textContent();
+      await expect(timer).not.toHaveText(remaining!);
+      await page.unroute(`**/api/v1/${camera}`);
+      await expect(question.getByRole("radio", { name: "Yes", exact: true })).toBeChecked({ timeout: 15000 });
+      await page.reload();
+      await page.getByRole("button", { name: "Resume assessment" }).click();
+      await expect(page.getByRole("heading", { name: "Questions locked" })).toBeVisible();
+      await page.getByRole("button", { name: "Share camera", exact: true }).click();
+      await expect(question.getByRole("radio", { name: "Yes", exact: true })).toBeChecked({ timeout: 15000 });
+      expect(await api(page, path + "/questions")).toEqual(questions);
+      expect((await api<{ expiresAt: string }>(page, path)).expiresAt).toBe(baseline.expiresAt);
+
+      await page.getByRole("button", { name: "Stop sharing", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Questions locked" })).toBeVisible();
+      await page.getByRole("button", { name: "Submit assessment" }).click();
+      await expect(page.getByRole("dialog")).toContainText("Only answers saved by the server");
+      await expect(page.getByRole("dialog")).toContainText("1 answered");
+      await page.getByRole("button", { name: "Confirm submission" }).click();
+      await expect(page.getByRole("heading", { name: "Submission confirmed" })).toBeVisible();
+      expect(sql(`select result->>'score' from assessment.test_attempts where id='${attempt}'`)).toBe("1");
+      expect(sql(`select count(distinct event_type) from assessment.candidate_activity
+        where attempt_id='${attempt}' and event_type in ('integrity.copy','integrity.hidden','integrity.camera_lost','integrity.camera_restored') and metadata='{}'`)).toBe("4");
+    } finally { await context.close(); }
+  });
+
+  test("administrators approve camera accommodations before and during exams and review completed attempts", async ({ browser, browserName }) => {
+    test.skip(browserName === "webkit" || !process.env.LIVEKIT_URL, "Requires a synthetic camera and the local video server.");
+    const { id } = await makeTest(admin, "one", 2, { requireCamera: true });
+    const before = await invitedCandidate(browser, id, "waiver-before", false);
+    const during = await invitedCandidate(browser, id, "waiver-during", false);
+    const expiry = await invitedCandidate(browser, id, "camera-expiry", false);
+    const monitor = admin.getByRole("region", { name: "Individual candidate monitoring" });
+    try {
+      await admin.getByRole("button", { name: "Live monitoring", exact: true }).click();
+      await admin.getByRole("combobox", { name: "Assessment", exact: true }).selectOption(id);
+      await expect(admin.getByRole("status").filter({ hasText: /^Live$/ })).toBeVisible({ timeout: 15000 });
+      async function approve(suffix: string) {
+        await admin.getByRole("button", { name: "Approve accommodation for Candidate " + suffix, exact: true }).click();
+        const dialog = admin.getByRole("dialog", { name: "Camera accommodation for Candidate " + suffix });
+        await dialog.getByRole("textbox", { name: "Approval reason" }).fill("Synthetic accommodation test");
+        await dialog.getByRole("button", { name: "Approve camera accommodation", exact: true }).click();
+        await expect(dialog).not.toBeVisible();
+      }
+      await approve("waiver-before");
+      for (const [index, { page }] of [before, during, expiry].entries()) {
+        await page.getByRole("button", { name: "View instructions", exact: true }).click();
+        await page.getByRole("checkbox", { name: "I have read" }).check();
+        if (index === 0) await expect(page.getByText("Camera accommodation approved", { exact: true })).toBeVisible();
+        else {
+          await page.getByRole("button", { name: "Share camera", exact: true }).click();
+          await expect(page.getByText("Camera verified", { exact: true })).toBeVisible({ timeout: 15000 });
+        }
+        await page.getByRole("button", { name: "Start assessment", exact: true }).click();
+        await expect(page.locator("fieldset.exam-question")).toHaveCount(1);
+      }
+      const [{ attempt }] = await api<Array<{ attempt: string }>>(during.page, "candidate/tests");
+      const path = `candidate/attempts/${attempt}`;
+      const baseline = await api<{ expiresAt: string }>(during.page, path);
+      await during.page.getByRole("button", { name: "Stop sharing", exact: true }).click();
+      await expect(during.page.getByRole("heading", { name: "Questions locked" })).toBeVisible();
+      const activeReview = await admin.request.put(`/api/v1/admin/attempts/${attempt}/integrity-review`, { headers: { Origin: origin } });
+      expect(activeReview.status()).toBe(409);
+      await approve("waiver-during");
+      await expect(during.page.getByText("Camera accommodation approved", { exact: true })).toBeVisible();
+      expect((await api<{ expiresAt: string }>(during.page, path)).expiresAt).toBe(baseline.expiresAt);
+      await during.page.getByRole("radio", { name: "Yes", exact: true }).check();
+      await expect(during.page.getByText("Saved", { exact: true })).toBeVisible();
+      await during.page.getByRole("button", { name: "Submit assessment" }).click();
+      await during.page.getByRole("button", { name: "Confirm submission" }).click();
+      await expect(during.page.getByRole("heading", { name: "Submission confirmed" })).toBeVisible();
+      const candidate = admin.getByRole("button", { name: "Candidate waiver-during", exact: true });
+      await expect(candidate).toBeVisible({ timeout: 15000 });
+      await candidate.click();
+      await expect(monitor.getByRole("heading", { name: "Integrity timeline" })).toBeVisible();
+      await expect(monitor.getByText("Camera lost", { exact: false })).toBeVisible();
+      await monitor.getByRole("button", { name: "Mark integrity reviewed" }).click();
+      await expect(monitor.getByText(/Reviewed ·/)).toBeVisible();
+      await api(admin, `admin/attempts/${attempt}/integrity-review`, undefined, "PUT");
+      expect(sql(`select count(*) from assessment.audit_logs where entity_id='${attempt}' and action='integrity.reviewed'`)).toBe("1");
+      expect(sql(`select count(*) from assessment.audit_logs where action='integrity.camera_accommodation' and
+        entity_id in (select id from assessment.test_invitations where test_id='${id}')`)).toBe("2");
+
+      await expiry.page.getByRole("radio", { name: "Yes", exact: true }).check();
+      await expect(expiry.page.getByText("Saved", { exact: true })).toBeVisible();
+      await expiry.page.getByRole("button", { name: "Stop sharing", exact: true }).click();
+      await expect(expiry.page.getByRole("heading", { name: "Questions locked" })).toBeVisible();
+      const [{ attempt: expired }] = await api<Array<{ attempt: string }>>(expiry.page, "candidate/tests");
+      sql(`update assessment.test_attempts set expires_at=now()-interval '1 second' where id='${expired}'`);
+      await expect(expiry.page.getByRole("heading", { name: "Submission confirmed" })).toBeVisible({ timeout: 20000 });
+      expect(sql(`select status || ':' || (result->>'score') from assessment.test_attempts where id='${expired}'`)).toBe("expired:1");
+    } finally { await Promise.all([before, during, expiry].map(({ context }) => context.close())); }
   });
 });
 

@@ -74,6 +74,11 @@ pre { white-space: pre-wrap; }
 .list li + li { margin-top: .35rem; }
 summary { cursor: pointer; }
 main.candidate-wrap { max-width: 850px; }
+.camera-strip { max-width: 850px; margin: 1rem auto 0; padding: 0 1.25rem; }
+.camera-strip.in-exam { max-width: 1160px; }
+.camera-check { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
+.camera-check .camera-video { width: 144px; }
+.exam-watermark { background: var(--canvas); padding: .35rem .55rem; border-radius: 4px; overflow-wrap: anywhere; }
 main.exam-layout { max-width: 1160px; display: grid; grid-template-columns: minmax(0,1fr) 260px; gap: 1rem; align-items: start; }
 .exam-header, .exam-footer { grid-column: 1 / -1; }
 .exam-clock { display: grid; justify-items: end; gap: .15rem; }
@@ -98,6 +103,7 @@ dialog:not([open]) { display: none; }
 dialog::backdrop { background: #14283b70; }
 @media (max-width: 760px) {
   main.wrap { padding: 1rem .75rem; }
+  .camera-strip { padding: 0 .75rem; }
   .admin-layout, main.exam-layout { grid-template-columns: minmax(0,1fr); }
   .admin-nav, .navigation-panel { position: static; }
   .admin-nav nav { display: flex; overflow: auto; padding: .2rem; }

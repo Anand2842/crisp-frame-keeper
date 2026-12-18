@@ -24,11 +24,15 @@ function defaultTest(): TestConfiguration {
   return { title: "", description: "", questionCount: 40, durationSeconds: 1800, passingMarks: 20,
     negativeMarking: false, mode: "one", randomization: "fixed", startsAt: start.toISOString(), endsAt: end.toISOString(),
     resultAt: new Date(end.valueOf() + 86_400_000).toISOString(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    simultaneous: true, notify: true, review: false, cameraMonitoring: false };
+    simultaneous: true, notify: true, review: false, cameraMonitoring: false, requireCamera: false };
 }
 
 export function TestForm({ test, onSaved, onCancel }: { test?: TestRecord; onSaved: (id: string) => void; onCancel: () => void }) {
   const [config] = useState(() => test?.configuration ?? defaultTest());
+  const [requireCamera, setRequireCamera] = useState(Boolean(config.requireCamera));
+  const [cameraMonitoring, setCameraMonitoring] = useState(Boolean(config.cameraMonitoring));
+  const [mode, setMode] = useState(config.mode);
+  const [randomization, setRandomization] = useState(config.randomization);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -42,10 +46,10 @@ export function TestForm({ test, onSaved, onCancel }: { test?: TestRecord; onSav
       const configuration = {
         title: field("title"), description: field("description"), questionCount: Number(field("questionCount")),
         durationSeconds: Number(field("duration")) * 60, passingMarks: Number(field("passingMarks")),
-        mode: field("mode"), randomization: field("randomization"), negativeMarking: checked("negativeMarking"),
+        mode, randomization, negativeMarking: checked("negativeMarking"),
         startsAt: new Date(field("startsAt")).toISOString(), endsAt: new Date(field("endsAt")).toISOString(),
         resultAt: field("resultAt") ? zonedTimestamp(field("resultAt"), field("timezone")) : null, timezone: field("timezone"),
-        simultaneous: checked("simultaneous"), notify: checked("notify"), review: checked("review"), cameraMonitoring: checked("cameraMonitoring"),
+        simultaneous: checked("simultaneous"), notify: checked("notify"), review: checked("review"), cameraMonitoring, requireCamera,
       };
       const result = test
         ? await send<{ id: string }>("admin/tests/" + test.id, { configuration, revision: test.revision }, "PATCH")
@@ -62,8 +66,10 @@ export function TestForm({ test, onSaved, onCancel }: { test?: TestRecord; onSav
       <label>Question count<input type="number" name="questionCount" defaultValue={config.questionCount} required min={1} max={200} /></label>
       <label>Duration (minutes)<input type="number" name="duration" defaultValue={config.durationSeconds / 60} required min={1} max={480} /></label>
       <label>Passing marks<input type="number" name="passingMarks" defaultValue={config.passingMarks} required min={0} step="any" /></label>
-      <label>Question display<select name="mode" defaultValue={config.mode}><option value="one">One by one</option><option value="all">All at once</option></select></label>
-      <label>Question order<select name="randomization" defaultValue={config.randomization}>
+      <label>Question display<select name="mode" value={requireCamera ? "one" : mode} disabled={requireCamera}
+        onChange={(event) => setMode(event.target.value as typeof mode)}><option value="one">One by one</option><option value="all">All at once</option></select></label>
+      <label>Question order<select name="randomization" value={requireCamera ? "questions_options" : randomization} disabled={requireCamera}
+        onChange={(event) => setRandomization(event.target.value as typeof randomization)}>
         <option value="fixed">Fixed order</option><option value="questions">Random questions</option><option value="questions_options">Random questions and choices</option>
       </select></label>
       <label className="check"><input type="checkbox" name="negativeMarking" defaultChecked={config.negativeMarking} /> Enable negative marking</label>
@@ -73,11 +79,15 @@ export function TestForm({ test, onSaved, onCancel }: { test?: TestRecord; onSav
       <label>Result release timezone<input name="timezone" defaultValue={config.timezone} required placeholder="Asia/Kolkata" /></label>
     </div>
     <div className="row">
-      <label className="check"><input type="checkbox" name="cameraMonitoring" defaultChecked={config.cameraMonitoring} /> Allow live camera viewing</label>
+      <label className="check"><input type="checkbox" name="requireCamera" checked={requireCamera}
+        onChange={(event) => setRequireCamera(event.target.checked)} /> Require live camera</label>
+      <label className="check"><input type="checkbox" name="cameraMonitoring" checked={requireCamera || cameraMonitoring} disabled={requireCamera}
+        onChange={(event) => setCameraMonitoring(event.target.checked)} /> Allow live camera viewing</label>
       <label className="check"><input type="checkbox" name="simultaneous" defaultChecked={config.simultaneous} /> Release together after closing</label>
       <label className="check"><input type="checkbox" name="notify" defaultChecked={config.notify} /> Email results notification</label>
       <label className="check"><input type="checkbox" name="review" defaultChecked={config.review} /> Allow detailed answer review</label>
     </div>
+    {requireCamera && <p className="small muted">Required camera uses one question at a time and shuffles questions and choices. Approve individual camera accommodations in Live monitoring.</p>}
     {error && <p className="alert" role="alert">{error}</p>}
     <div className="row"><button disabled={busy}>{busy ? "Saving…" : "Save settings"}</button><button type="button" className="secondary" onClick={onCancel}>Cancel</button></div>
   </form>;

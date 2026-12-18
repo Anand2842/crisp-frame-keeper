@@ -4,7 +4,7 @@ returns jsonb language plpgsql security definer set search_path = pg_catalog as 
 declare
   person assessment.profiles; a assessment.test_attempts; t assessment.tests; i assessment.test_invitations;
   p assessment.result_publications; saved assessment.candidate_answers; q jsonb; ordered jsonb;
-  now_at timestamptz; incoming jsonb; version_number integer; evt text; requested_question uuid;
+  now_at timestamptz; incoming jsonb; version_number integer; evt text; requested_question uuid; reserved_id uuid;
 begin
   select * into person from assessment.profiles where id=actor and role='candidate' and enabled;
   if not found then return '{"error":"FORBIDDEN"}'; end if;
@@ -32,6 +32,11 @@ begin
     if t.status <> 'published' or now_at < (t.configuration->>'startsAt')::timestamptz
         or now_at >= (t.configuration->>'endsAt')::timestamptz
         or not coalesce((payload->>'acknowledged')::boolean,false) then return '{"error":"UNAVAILABLE"}'; end if;
+    if t.configuration->>'requireCamera'='true' and i.camera_waived_at is null then
+      select attempt_id into reserved_id from assessment.camera_checks
+        where invitation_id=i.id and device_id=device and verified_until > clock_timestamp() for update;
+      if not found then return '{"error":"CAMERA_REQUIRED"}'; end if;
+    end if;
     select jsonb_agg(
       question || jsonb_build_object('id', qq.id, 'options', case when t.configuration->>'randomization'='questions_options'
         then (select coalesce(jsonb_agg(o order by random()),'[]') from jsonb_array_elements(question->'options') o)
@@ -39,9 +44,9 @@ begin
       order by case when t.configuration->>'randomization' <> 'fixed' then random() else position end, qq.id)
       into ordered from assessment.questions qq where qq.test_id=t.id;
     if ordered is null then return '{"error":"UNAVAILABLE"}'; end if;
-    insert into assessment.test_attempts(test_id,candidate_id,invitation_id,started_at,expires_at,configuration_snapshot,
+    insert into assessment.test_attempts(id,test_id,candidate_id,invitation_id,started_at,expires_at,configuration_snapshot,
       question_order,session_id,current_question,last_activity)
-      values(t.id,actor,i.id,now_at, least(now_at + make_interval(secs => (t.configuration->>'durationSeconds')::int),
+      values(coalesce(reserved_id,gen_random_uuid()),t.id,actor,i.id,now_at, least(now_at + make_interval(secs => (t.configuration->>'durationSeconds')::int),
         (t.configuration->>'endsAt')::timestamptz),t.configuration,ordered,device,(ordered->0->>'id')::uuid,now_at)
       returning * into a;
     update assessment.test_invitations set status='started' where id=i.id;
@@ -63,6 +68,7 @@ begin
   if action='resume' or action='questions' then
     if action='questions' then
       if a.status<>'in_progress' then return '{"error":"CLOSED"}'; end if;
+      if not assessment.camera_allowed(a,now_at) then return '{"error":"CAMERA_REQUIRED"}'; end if;
       return assessment.safe_questions(a.question_order);
     end if;
     return jsonb_build_object('id',a.id,'testId',a.test_id,'status',a.status,'startedAt',a.started_at,
@@ -78,6 +84,8 @@ begin
     return jsonb_build_object('id',a.id,'status',a.status,'submittedAt',a.submitted_at);
   end if;
   if a.status <> 'in_progress' then return '{"error":"CLOSED"}'; end if;
+  if (action='answer' or payload->>'type'='question.viewed') and not assessment.camera_allowed(a,now_at)
+    then return '{"error":"CAMERA_REQUIRED"}'; end if;
   requested_question := (payload->>'questionId')::uuid;
   if requested_question is not null then
     select elem into q from jsonb_array_elements(a.question_order) elem where elem->>'id'=requested_question::text;
@@ -86,11 +94,15 @@ begin
   if not a.connected then perform assessment.log_activity(a,'attempt.reconnected'); end if;
   if action='activity' then
     evt := payload->>'type';
-    if evt not in ('question.viewed','attempt.heartbeat','browser.visibility') then return '{"error":"INVALID"}'; end if;
-    if evt='question.viewed' and requested_question is null then return '{"error":"INVALID"}'; end if;
+    if evt in ('integrity.hidden','integrity.fullscreen_exit','integrity.copy') then
+      if (a.configuration_snapshot->>'requireCamera') is distinct from 'true' then return '{"error":"INVALID"}'; end if;
+    elsif evt not in ('question.viewed','attempt.heartbeat','browser.visibility') or evt is null then return '{"error":"INVALID"}'; end if;
+    if evt in ('question.viewed','integrity.copy') and requested_question is null then return '{"error":"INVALID"}'; end if;
     update assessment.test_attempts set last_activity=now_at, connected=true,
       current_question=case when evt='question.viewed' then requested_question else current_question end where id=a.id;
-    if evt <> 'attempt.heartbeat' then perform assessment.log_activity(a,evt,requested_question,
+    if evt <> 'attempt.heartbeat' and (evt not like 'integrity.%' or not exists(
+      select 1 from assessment.candidate_activity where attempt_id=a.id and event_type=evt and created_at > now_at - interval '2 seconds'
+    )) then perform assessment.log_activity(a,evt,requested_question,
       case when evt='browser.visibility' then jsonb_build_object('hidden',payload->'hidden') else '{}'::jsonb end); end if;
     return jsonb_build_object('serverTime',now_at);
   end if;

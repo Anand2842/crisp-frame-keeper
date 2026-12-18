@@ -9,6 +9,12 @@ create table if not exists assessment.email_dispatches (
 alter table assessment.email_dispatches enable row level security;
 
 select cron.schedule('assessment-maintenance', '10 seconds', $$select public.assessment_maintenance()$$);
+select cron.schedule('assessment-camera-checks', '5 seconds', $$select assessment.expire_camera_checks()$$);
+select cron.schedule('assessment-integrity-retention', '17 2 * * *', $$
+  delete from assessment.candidate_activity where event_type like 'integrity.%' and created_at < now() - interval '30 days';
+  delete from assessment.camera_checks c using assessment.test_invitations i, assessment.tests t
+    where c.invitation_id=i.id and i.test_id=t.id and (t.configuration->>'endsAt')::timestamptz < now() - interval '1 day';
+$$);
 select cron.schedule('assessment-email', '30 seconds', $$
   delete from assessment.email_dispatches where requested_at < now() - interval '1 day';
   insert into assessment.email_dispatches(request_id)

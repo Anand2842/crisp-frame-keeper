@@ -6,7 +6,7 @@ A standalone employee assessment application. This directory is the Next.js appl
 
 1. Use Node.js 22 or newer and run `npm ci` in this directory.
 2. Start a local Supabase CLI project in a separate working directory, or create a dedicated hosted Supabase project. Use `supabase status` for local service URLs and keys. In the local CLI config, set `enable_signup = false` in both `[auth]` and `[auth.email]`.
-3. In the new database, apply `db/schema.sql`, `db/exams.sql`, `db/admin.sql`, `db/storage.sql`, and `db/delivery.sql` in order with `psql -v ON_ERROR_STOP=1`. Use the database owner connection. These scripts initialize a fresh database.
+3. In the new database, apply `db/schema.sql`, `db/integrity.sql`, `db/exams.sql`, `db/admin.sql`, `db/storage.sql`, and `db/delivery.sql` in order with `psql -v ON_ERROR_STOP=1`. Use the database owner connection. For an existing standalone installation, apply `db/integrity.sql`, `db/exams.sql`, `db/admin.sql`, `db/storage.sql`, and `db/cron.sql` in that order before starting the updated app.
 4. Copy `.env.example` to `.env.local` and fill in the values. Generate `CRON_SECRET` with `openssl rand -hex 32` and `EMAIL_JOB_KEY` with `openssl rand -base64 32`. Keep the service-role key and both secrets server-side.
 5. In the dedicated Supabase project, provision the first administrator using the Auth user-management controls. Confirm the administrator’s email, then insert the verified auth identity into `assessment.profiles` with the `admin` role. Ordinary sign-in never grants administrator rights.
 6. Run `npm run dev` and open the configured `APP_ORIGIN`.
@@ -54,7 +54,13 @@ To test the regular email flow on this Mac, use `admin@aptitude.test` or `employ
 
 ### Live cameras
 
-Enable **Allow live camera viewing** in a draft before publishing. During the exam, the candidate clicks **Share camera** and grants camera permission. In the admin tab, select the assessment under **Live monitoring** and click **Live cameras**. The gallery shows active participants and plays the camera tiles in view. Video sharing ends when the candidate stops sharing, leaves the exam, or submits.
+For the camera-first exam, enable **Require live camera** in the draft before publishing. This presents one question at a time and shuffles questions and choices. The candidate clicks **Share camera**, grants permission, and waits for **Camera verified** before starting. Each question displays the candidate’s unique attempt reference. Video sharing ends when the candidate stops sharing, leaves the exam, or submits.
+
+If camera verification is lost, the server blocks question and answer requests. The timer keeps running and the candidate can submit answers already saved. LiveKit verification lasts up to 10 seconds between successful checks. The candidate screen locks as soon as it detects a local camera loss.
+
+In **Live monitoring**, select the assessment and choose **Live cameras** to see active candidates. **Progress and answers** shows verification status and lets an administrator approve an accommodation for an individual invitation. Approval applies for the rest of the exam and is audited. Open a candidate’s details to see camera interruptions, hidden-tab events, fullscreen exits, and question-copy events, then mark the record reviewed after submission. The app records these events for 30 days and retains administrator decisions in the audit log. Camera sharing uses live video without recording. Confirm the retention policy before using the feature with employees.
+
+For exams with optional camera sharing, use **Allow live camera viewing**. Candidates can start sharing after the exam begins.
 
 Live video uses a LiveKit server. On this Mac, the local service listens on `ws://127.0.0.1:7880` and its private configuration is in the ignored `.local-supabase/livekit/` directory. To restart it, run `.local-supabase/livekit/livekit-server --config .local-supabase/livekit/config.yaml` from this directory. For a hosted deployment, set `LIVEKIT_URL` to the secure WebSocket endpoint and add its `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` as server environment variables. Verify candidate and administrator media connectivity from their actual networks before enabling camera viewing in employee tests. [LiveKit deployment documentation](https://docs.livekit.io/transport/self-hosting/deployment/)
 
@@ -75,8 +81,8 @@ The browser suite starts the app and email sink if they are absent. In a fresh l
 ### Hosted launch configuration
 
 1. Provision a dedicated Supabase project and Vercel application with `assessment/` as the root. On a Git-linked Vercel project, set the production branch to `assessment-platform`. Choose a Vercel region close to the Supabase database. Keep public email sign-ups disabled in Supabase Auth. Configure the token expiry and rate limits for the invitation workload.
-2. Apply `db/schema.sql`, `db/exams.sql`, `db/admin.sql`, `db/storage.sql`, and `db/delivery.sql`. Create the initial administrator with the verified email bootstrap above.
+2. Apply `db/schema.sql`, `db/integrity.sql`, `db/exams.sql`, `db/admin.sql`, `db/storage.sql`, and `db/delivery.sql`. Create the initial administrator with the verified email bootstrap above.
 3. Add server environment variables from `.env.example` in Vercel. Use an HTTPS origin and a trusted proxy header only if the proxy overwrites it. Add the verified Resend sender and Resend webhook signing secret. In Resend, point email delivery events at `/api/v1/webhooks/resend`.
-4. Store the HTTPS application origin and the cron bearer secret in Supabase Vault as `assessment_origin` and `assessment_cron_secret`. Apply `db/cron.sql`. Run `psql "$DATABASE_URL" -f db/health.sql` after the worker's first scheduled response. This check exits nonzero for a stopped maintenance job, a missing worker HTTP success, or an overdue attempt. It reports recent worker failures and exhausted email retries for alerting.
+4. Store the HTTPS application origin and the cron bearer secret in Supabase Vault as `assessment_origin` and `assessment_cron_secret`. Apply `db/cron.sql`. Run `psql "$DATABASE_URL" -f db/health.sql` after the worker's first scheduled response. This checks exam maintenance, camera checks, integrity retention, and email dispatch. It reports recent worker failures and exhausted email retries for alerting.
 5. Configure PostgreSQL retention and a separate backup for the private `assessment-images` bucket. Restore a database archive into a disposable target and compare test, attempt, and answer counts. Restore the image objects to a private test bucket and verify their checksums. Reapply the production Vault settings and Cron schedule during recovery.
 6. Verify an invitation and a scheduled result email with an approved recipient. Confirm delivery receipts, role boundaries, live answer updates, and exports against the hosted URL before inviting employees.

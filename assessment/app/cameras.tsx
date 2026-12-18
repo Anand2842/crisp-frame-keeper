@@ -5,7 +5,8 @@ import {
   createLocalVideoTrack, Room, RoomEvent, setLogLevel, Track, TrackEvent, VideoPresets,
   type LocalVideoTrack, type RemoteTrackPublication, type RemoteVideoTrack,
 } from "livekit-client";
-import { message, send } from "../lib/client";
+import { message, request, send } from "../lib/client";
+import type { CameraStatus } from "../lib/camera";
 
 setLogLevel("warn");
 
@@ -24,28 +25,69 @@ function CameraVideo({ track, label }: { track: LocalVideoTrack | RemoteVideoTra
   return <video ref={video} className="camera-video" aria-label={label} autoPlay muted playsInline />;
 }
 
-export function ShareCamera({ attemptId, ended }: { attemptId: string; ended: boolean }) {
+export function ShareCamera({ path, ended, onState }: {
+  path: string; ended: boolean; onState?: (state: CameraStatus["state"]) => void;
+}) {
   const active = useRef<CameraSession | undefined>(undefined);
+  const invalidation = useRef<Promise<unknown> | undefined>(undefined);
   const [track, setTrack] = useState<LocalVideoTrack>();
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
+  const [state, setState] = useState<CameraStatus["state"]>("waiting");
+  const accommodated = state === "accommodated";
 
   const release = useCallback(() => {
     const current = active.current;
     active.current = undefined;
     current?.track?.stop();
     if (current) void current.room.disconnect().catch(() => undefined);
-  }, []);
-  const stop = useCallback(() => { release(); setTrack(undefined); setStarting(false); }, [release]);
+    if (current && onState) invalidation.current = request(path, { method: "DELETE", keepalive: true }, false).catch(() => undefined);
+  }, [onState, path]);
+  const stop = useCallback(() => {
+    release(); setTrack(undefined); setStarting(false); setState("waiting"); onState?.("waiting");
+  }, [onState, release]);
 
   useEffect(() => {
     window.addEventListener("pagehide", stop);
-    return () => { window.removeEventListener("pagehide", stop); release(); };
-  }, [release, stop]);
+    if (onState) window.addEventListener("offline", stop);
+    return () => { window.removeEventListener("pagehide", stop); window.removeEventListener("offline", stop); release(); };
+  }, [onState, release, stop]);
   useEffect(() => { if (ended) stop(); }, [ended, stop]);
 
+  useEffect(() => {
+    if (!onState || ended || accommodated) return;
+    let cancelled = false;
+    let check: ReturnType<typeof setTimeout>;
+    let expiration: ReturnType<typeof setTimeout>;
+    function report(next: CameraStatus["state"]) { setState(next); onState?.(next); }
+    async function verify() {
+      const started = performance.now();
+      try {
+        const result = await request<CameraStatus>(path, track ? { method: "PUT" } : {});
+        if (cancelled || track && track !== active.current?.track) return;
+        clearTimeout(expiration);
+        const lease = track && result.state === "verified" ? result.leaseMs - (performance.now() - started) : 0;
+        if (result.state === "accommodated") {
+          release(); setTrack(undefined); setStarting(false); setError(""); report("accommodated");
+          return;
+        }
+        if (lease > 0) {
+          report("verified");
+          expiration = setTimeout(() => report("waiting"), lease);
+        } else report("waiting");
+      } catch {
+        if (cancelled) return;
+        clearTimeout(expiration);
+        report("waiting");
+      }
+      check = setTimeout(verify, 4000);
+    }
+    void verify();
+    return () => { cancelled = true; clearTimeout(check); clearTimeout(expiration); };
+  }, [onState, ended, path, track, release, accommodated]);
+
   async function start() {
-    if (active.current || ended) return;
+    if (active.current || ended || state === "accommodated") return;
     const current: CameraSession = { room: new Room({ dynacast: true }) };
     active.current = current;
     setStarting(true); setError("");
@@ -54,13 +96,17 @@ export function ShareCamera({ attemptId, ended }: { attemptId: string; ended: bo
       stop(); setError("Camera sharing ended. Select Share camera to reconnect.");
     };
     current.room.on(RoomEvent.Disconnected, interrupted);
+    if (onState) current.room.on(RoomEvent.Reconnecting, interrupted);
     try {
-      const access = await send<CameraAccess>(`candidate/attempts/${attemptId}/camera`);
+      await invalidation.current;
       if (active.current !== current) return;
       const local = await createLocalVideoTrack({ resolution: VideoPresets.h360.resolution, facingMode: "user" });
       if (active.current !== current) { local.stop(); return; }
       current.track = local;
       local.on(TrackEvent.Ended, interrupted);
+      if (onState) local.on(TrackEvent.Muted, interrupted);
+      const access = await send<CameraAccess>(path);
+      if (active.current !== current) return;
       await current.room.connect(access.url, access.token, { autoSubscribe: false });
       if (active.current !== current) { await current.room.disconnect(); return; }
       await current.room.localParticipant.publishTrack(local, { source: Track.Source.Camera });
@@ -77,17 +123,23 @@ export function ShareCamera({ attemptId, ended }: { attemptId: string; ended: bo
   }
 
   if (ended) return null;
-  return <section className="card stack compact" aria-label="Candidate camera">
-    <h2>Camera</h2>
-    {track ? <>
-      <CameraVideo track={track} label="Your camera preview" />
-      <p className="good" role="status">Camera sharing is on</p>
-      <button className="secondary" onClick={stop}>Stop sharing</button>
+  return <section className={onState ? "card camera-check" : "card stack compact"} aria-label="Candidate camera">
+    <div className="stack compact">
+    <h2>{onState ? "Camera check" : "Camera"}</h2>
+    {state === "accommodated" ? <p className="good" role="status">Camera accommodation approved</p> : track ? <>
+      {onState
+        ? <p className={state === "verified" ? "good" : "muted"} role="status">{state === "verified" ? "Camera verified" : "Verifying live camera…"}</p>
+        : <p className="good" role="status">Camera sharing is on</p>}
+      <div><button className="secondary" onClick={stop}>Stop sharing</button></div>
     </> : <>
-      <p className="muted small">Share live video with the exam administrator. You can stop sharing anytime.</p>
-      <button onClick={start} disabled={starting}>{starting ? "Connecting camera…" : "Share camera"}</button>
+      <p className="muted small">{onState ? "Share live video with your administrator. Only video is shared." : "Share live video with the exam administrator. You can stop sharing anytime."}</p>
+      <div><button onClick={start} disabled={starting}>{starting ? "Connecting camera…" : "Share camera"}</button></div>
     </>}
     {error && <p className="alert" role="alert">{error}</p>}
+    </div>
+    {track && (
+      <CameraVideo track={track} label="Your camera preview" />
+    )}
   </section>;
 }
 

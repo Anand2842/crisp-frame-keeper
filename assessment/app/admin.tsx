@@ -13,6 +13,8 @@ export type LiveRow = {
   acceptedAt: string | null; attemptId: string | null; attemptStatus: string | null; connected: boolean | null;
   startedAt: string | null; expiresAt: string | null; lastActivity: string | null; submittedAt: string | null;
   currentQuestion: number | null; progress: number; total: number; title: string; serverTime: string; delivery: string | null;
+  camera: "waiting" | "live" | "lost" | "accommodated" | "ended" | null;
+  integrity: "reviewed" | "review" | "clear" | null;
   result: null | {
     total: number; score: number; percentage: number; correct: number; incorrect: number; unanswered: number; passed: boolean;
     review?: Array<{ id: string; correct: boolean | null }>;
@@ -32,7 +34,9 @@ export function Admin({ demo = false }: { demo?: boolean }) {
   const [loaded, setLoaded] = useState(false);
   const [testRequest, setTestRequest] = useState(0);
   const testId = activeId || (demo && tests.find((test) => test.configuration.title === demoTestTitle)?.id) || tests[0]?.id || "";
-  const cameraEnabled = Boolean(tests.find((test) => test.id === testId)?.configuration.cameraMonitoring);
+  const configuration = tests.find((test) => test.id === testId)?.configuration;
+  const cameraRequired = Boolean(configuration?.requireCamera);
+  const cameraEnabled = cameraRequired || Boolean(configuration?.cameraMonitoring);
   const reload = useCallback(async () => {
     try {
       const [received, saved] = await Promise.all([
@@ -81,7 +85,8 @@ export function Admin({ demo = false }: { demo?: boolean }) {
       {page === "Question bank" && <Bank questions={bank} onReload={reload} />}
       {page === "Candidates" && testId && <Invitations key={testId} testId={testId} readOnly />}
       {page === "Invitations" && testId && <Invitations key={testId} testId={testId} />}
-      {page === "Live monitoring" && testId && <Live key={testId} testId={testId} cameraEnabled={cameraEnabled} showCameras={demo && cameraEnabled} />}
+      {page === "Live monitoring" && testId && <Live key={testId} testId={testId} cameraEnabled={cameraEnabled}
+        cameraRequired={cameraRequired} showCameras={demo && cameraEnabled} />}
       {(page === "Results" || page === "Reports") && detailCurrent && <Results key={detailCurrent.id} test={detailCurrent} refresh={reload} />}
       {page === "Audit logs" && <Audit />}
       {page === "Settings" && <Settings />}

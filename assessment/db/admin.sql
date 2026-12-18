@@ -72,13 +72,27 @@ begin
     insert into assessment.audit_logs(actor_id,action,entity_id) values(actor,'test.created',created);
     return jsonb_build_object('id',created);
   end if;
+  if action='integrity_review' then
+    select * into a from assessment.test_attempts where id=target for update;
+    if not found then return '{"error":"NOT_FOUND"}'; end if;
+    if a.status='in_progress' or (a.configuration_snapshot->>'requireCamera') is distinct from 'true'
+      then return '{"error":"CONFLICT"}'; end if;
+    if a.integrity_reviewed_at is null then
+      update assessment.test_attempts set integrity_reviewed_at=clock_timestamp() where id=a.id;
+      insert into assessment.audit_logs(actor_id,action,entity_id) values(actor,'integrity.reviewed',a.id);
+      insert into public.assessment_updates(test_id,attempt_id,event_type) values(a.test_id,a.id,'integrity.reviewed');
+    end if;
+    return '{"ok":true}';
+  end if;
   if action in ('attempt','answers','activity') then
     select * into a from assessment.test_attempts where id=target;
     if not found then return '{"error":"NOT_FOUND"}'; end if;
     select * into i from assessment.test_invitations where id=a.invitation_id;
     if action='activity' then
       return (select coalesce(jsonb_agg(to_jsonb(x) order by x.created_at desc),'[]') from
-        (select * from assessment.candidate_activity where attempt_id=a.id order by created_at desc limit 200
+        (select * from assessment.candidate_activity where attempt_id=a.id
+          and (not coalesce((payload->>'integrity')::boolean,false) or event_type like 'integrity.%')
+          order by created_at desc,id desc limit 200
           offset coalesce((payload->>'offset')::int,0)) x);
     end if;
     select coalesce(jsonb_object_agg(x.question_id,jsonb_build_object('value',x.answer,'updatedAt',x.updated_at)),'{}') into output
@@ -86,7 +100,24 @@ begin
     if action='answers' then return output; end if;
     return jsonb_build_object('id',a.id,'candidate',i.full_name,'status',a.status,'connected',a.connected,
       'startedAt',a.started_at,'expiresAt',a.expires_at,'lastActivity',a.last_activity,'serverTime',clock_timestamp(),
+      'accommodatedAt',i.camera_waived_at,'reviewedAt',a.integrity_reviewed_at,
       'currentQuestion',a.current_question,'questions',assessment.safe_questions(a.question_order),'answers',output);
+  end if;
+  if action='camera_accommodation' then
+    select * into i from assessment.test_invitations where id=target for update;
+    if not found then return '{"error":"NOT_FOUND"}'; end if;
+    if i.camera_waived_at is not null then return '{"ok":true}'; end if;
+    if i.status in ('revoked','completed','expired') or not exists(select 1 from assessment.tests
+      where id=i.test_id and status='published' and configuration->>'requireCamera'='true'
+        and (configuration->>'endsAt')::timestamptz > clock_timestamp())
+      or exists(select 1 from assessment.test_attempts where invitation_id=i.id and expires_at <= clock_timestamp())
+      then return '{"error":"CONFLICT"}'; end if;
+    if coalesce(length(btrim(payload->>'reason')),0) not between 1 and 200 then return '{"error":"INVALID"}'; end if;
+    update assessment.test_invitations set camera_waived_at=clock_timestamp() where id=i.id;
+    insert into assessment.audit_logs(actor_id,action,entity_id,metadata)
+      values(actor,'integrity.camera_accommodation',i.id,jsonb_build_object('reason',btrim(payload->>'reason')));
+    insert into public.assessment_updates(test_id,event_type) values(i.test_id,'integrity.camera_accommodation');
+    return '{"ok":true}';
   end if;
   if action in ('revoke','resend','remind') then
     select * into i from assessment.test_invitations where id=target for update;
@@ -205,6 +236,16 @@ begin
         where el->>'id'=a1.current_question::text),
       'progress',(select count(*) from assessment.candidate_answers x where x.attempt_id=a1.id and x.answer not in ('null','[]')),
       'total',t.configuration->'questionCount','title',t.configuration->>'title','serverTime',clock_timestamp(),
+      'camera',case when action='live' and t.configuration->>'requireCamera'='true' then case
+        when i1.camera_waived_at is not null then 'accommodated'
+        when i1.status in ('revoked','completed','expired') then 'ended'
+        when a1.id is null then 'waiting'
+        when a1.expires_at <= clock_timestamp() then 'ended'
+        when assessment.camera_allowed(a1,clock_timestamp()) then 'live' else 'lost' end end,
+      'integrity',case when action='live' and t.configuration->>'requireCamera'='true' and a1.id is not null then case
+        when a1.integrity_reviewed_at is not null then 'reviewed'
+        when exists(select 1 from assessment.candidate_activity where attempt_id=a1.id and event_type like 'integrity.%')
+          then 'review' else 'clear' end end,
       'result',case when action='results' then a1.result when action='live' and r.published_at is not null then a1.result-'review' end,
       'delivery',j.last_error
       ) order by i1.full_name,i1.id),'[]')

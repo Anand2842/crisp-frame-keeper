@@ -18,6 +18,7 @@ export const configuration = z.object({
   negativeMarking: z.boolean(), mode: z.enum(["one", "all"]),
   randomization: z.enum(["fixed", "questions", "questions_options"]),
   cameraMonitoring: z.boolean().default(false),
+  requireCamera: z.boolean().default(false),
   startsAt: timestamp, endsAt: timestamp, resultAt: timestamp.nullable(),
   timezone, simultaneous: z.boolean(), notify: z.boolean(), review: z.boolean(),
 }).superRefine((test, ctx) => {
@@ -27,7 +28,9 @@ export const configuration = z.object({
   if (test.resultAt && test.simultaneous && Date.parse(test.resultAt) < Date.parse(test.endsAt)) ctx.addIssue({
     code: "custom", path: ["resultAt"], message: "A simultaneous release must be after the test closes.",
   });
-});
+}).transform((test) => test.requireCamera ? {
+  ...test, cameraMonitoring: true, mode: "one" as const, randomization: "questions_options" as const,
+} : test);
 
 export const question = z.object({
   type: z.enum(["single", "multiple", "number"]), text: text(6000).min(1),
@@ -64,6 +67,9 @@ export const activity = z.discriminatedUnion("type", [
   z.object({ type: z.literal("question.viewed"), questionId: uuid }),
   z.object({ type: z.literal("attempt.heartbeat") }),
   z.object({ type: z.literal("browser.visibility"), hidden: z.boolean() }),
+  z.object({ type: z.literal("integrity.hidden") }),
+  z.object({ type: z.literal("integrity.fullscreen_exit") }),
+  z.object({ type: z.literal("integrity.copy"), questionId: uuid }),
 ]);
 export type TestConfiguration = z.infer<typeof configuration>;
 export type Question = z.infer<typeof question>;

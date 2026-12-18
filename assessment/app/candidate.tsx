@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { dateTime, message, RequestError, request, send } from "../lib/client";
+import type { CameraStatus } from "../lib/camera";
 import type { Profile } from "../lib/supabase";
 import type { Answer, SafeQuestion, TestConfiguration } from "../lib/validation";
 
@@ -48,6 +49,9 @@ export function Candidate({ profile }: { profile: Profile }) {
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [cameraState, setCameraState] = useState<CameraStatus["state"]>("waiting");
+  const [timeUp, setTimeUp] = useState(false);
+  const loseCamera = useCallback(() => setCameraState("waiting"), []);
   const reload = useCallback(async () => {
     setLoading(true);
     try { setTests(await request<Assigned[]>("candidate/tests")); }
@@ -58,13 +62,13 @@ export function Candidate({ profile }: { profile: Profile }) {
   useEffect(() => { void reload(); }, [reload]);
 
   function home() {
-    setMode("list"); setError(""); setAttempt(undefined); setSelected(undefined); setResult(undefined);
+    setMode("list"); setError(""); setAttempt(undefined); setSelected(undefined); setResult(undefined); loseCamera(); setTimeUp(false);
     void reload();
   }
   async function openAttempt(id: string) {
     let current = await request<Attempt>("candidate/attempts/" + id);
     let safe: SafeQuestion[] = [];
-    if (current.status === "in_progress") {
+    if (current.status === "in_progress" && !current.test.requireCamera) {
       try { safe = await request<SafeQuestion[]>("candidate/attempts/" + id + "/questions"); }
       catch (failure) {
         if (!(failure instanceof RequestError) || failure.code !== "CLOSED") throw failure;
@@ -85,12 +89,17 @@ export function Candidate({ profile }: { profile: Profile }) {
     finally { setBusy(false); }
   }
   async function start() {
-    if (!selected || !acknowledged) return;
+    if (!selected || !acknowledged || instructions?.requireCamera && cameraState === "waiting") return;
+    if (instructions?.requireCamera) void document.documentElement.requestFullscreen?.().catch(() => undefined);
     setBusy(true); setError("");
     try {
       const response = await send<{ id: string }>("candidate/tests/" + selected.id + "/start", { acknowledged });
       await openAttempt(response.id);
-    } catch (failure) { setError(message(failure)); }
+    } catch (failure) {
+      if (failure instanceof RequestError && failure.code === "CAMERA_REQUIRED") loseCamera();
+      if (instructions?.requireCamera && document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+      setError(message(failure));
+    }
     finally { setBusy(false); }
   }
   async function viewResult(id: string) {
@@ -100,9 +109,37 @@ export function Candidate({ profile }: { profile: Profile }) {
     finally { setBusy(false); }
   }
 
+  const attemptId = attempt?.status === "in_progress" && attempt.test.requireCamera ? attempt.id : undefined;
+  useEffect(() => {
+    if (!attemptId || cameraState === "waiting" || questions.length || timeUp) return;
+    let cancelled = false;
+    let retry: ReturnType<typeof setTimeout>;
+    async function loadQuestions() {
+      try {
+        const safe = await request<SafeQuestion[]>(`candidate/attempts/${attemptId}/questions`);
+        if (!cancelled) { setQuestions(safe); setError(""); }
+      } catch (failure) {
+        if (cancelled) return;
+        if (failure instanceof RequestError && failure.code === "CAMERA_REQUIRED") loseCamera();
+        else if (!(failure instanceof RequestError && failure.code === "CLOSED")) {
+          setError(message(failure)); retry = setTimeout(loadQuestions, 2000);
+        }
+      }
+    }
+    void loadQuestions();
+    return () => { cancelled = true; clearTimeout(retry); };
+  }, [attemptId, cameraState, questions.length, timeUp, loseCamera]);
+
+  const camera = selected && (mode === "instructions" && instructions?.requireCamera || mode === "attempt" && attemptId)
+    ? <div className={mode === "attempt" ? "camera-strip in-exam" : "camera-strip"} key={selected.id}>
+      <ShareCamera path={`candidate/tests/${selected.id}/camera`} ended={timeUp} onState={setCameraState} />
+    </div> : null;
+
   if (mode === "attempt" && attempt) {
-    if (attempt.status === "in_progress") return <Exam key={attempt.id} attempt={attempt} profile={profile}
-      questions={questions} onEnd={(finished) => setAttempt({ ...attempt, ...finished })} />;
+    if (attempt.status === "in_progress") return <>{camera}<Exam key={attempt.id} attempt={attempt} profile={profile}
+      questions={questions} locked={Boolean(attempt.test.requireCamera && cameraState === "waiting")}
+      loadError={error} onCameraRequired={loseCamera} onTimeUp={setTimeUp}
+      onEnd={(finished) => setAttempt({ ...attempt, ...finished })} /></>;
     return <main className="wrap candidate-wrap stack">
       <section className="card stack">
         <p className="eyebrow">{attempt.test.title}</p>
@@ -114,7 +151,7 @@ export function Candidate({ profile }: { profile: Profile }) {
       </section>
     </main>;
   }
-  return <main className="wrap candidate-wrap stack">
+  return <>{camera}<main className="wrap candidate-wrap stack">
     {error && <p className="alert" role="alert">{error}</p>}
     {mode === "list" && <>
       <header className="stack compact"><p className="eyebrow">Employee assessments</p><h1>Your assessments</h1>
@@ -145,13 +182,18 @@ export function Candidate({ profile }: { profile: Profile }) {
         <li>Answers save automatically. Wait for the saved confirmation before submitting.</li>
         <li>The timer continues during a refresh, browser closure, or loss of connection. Use this browser to resume.</li>
         <li>At the deadline the server submits the answers it has saved. You cannot change answers after submission.</li>
-        {instructions.cameraMonitoring && <li>You can share your camera with the exam administrator after starting. You control when sharing starts and stops.</li>}
+        {instructions.requireCamera ? <>
+          <li>Share your camera before starting and keep it on throughout. The administrator can approve a camera accommodation.</li>
+          <li>If the camera disconnects, questions and answer editing pause while the timer keeps running. You can still submit saved answers.</li>
+          <li>The administrator can watch your video live and review tab changes, fullscreen exits and copying from questions. The app does not record video.</li>
+        </> : instructions.cameraMonitoring && <li>You can share your camera with the exam administrator after starting. You control when sharing starts and stops.</li>}
       </ul>
       <p className="muted">Available {dateTime(instructions.startsAt)} to {dateTime(instructions.endsAt)}</p>
       <label className="check"><input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />
         I have read and understood the instructions.</label>
       <div className="row">
-        <button onClick={start} disabled={busy || !acknowledged || Date.now() < Date.parse(instructions.startsAt) || Date.now() >= Date.parse(instructions.endsAt)}>Start assessment</button>
+        <button onClick={start} disabled={busy || !acknowledged || instructions.requireCamera && cameraState === "waiting"
+          || Date.now() < Date.parse(instructions.startsAt) || Date.now() >= Date.parse(instructions.endsAt)}>Start assessment</button>
         <button className="secondary" onClick={home}>Back</button>
       </div>
     </section>}
@@ -176,7 +218,7 @@ export function Candidate({ profile }: { profile: Profile }) {
         })}</div>}
       <div><button className="secondary" onClick={home}>Back to assessments</button></div>
     </section>}
-  </main>;
+  </main></>;
 }
 
 function readPending(key: string) {
@@ -184,8 +226,9 @@ function readPending(key: string) {
   catch { return {}; }
 }
 
-function Exam({ attempt, profile, questions, onEnd }: {
+function Exam({ attempt, profile, questions, locked, loadError, onCameraRequired, onTimeUp, onEnd }: {
   attempt: Attempt; profile: Profile; questions: SafeQuestion[];
+  locked: boolean; loadError: string; onCameraRequired: () => void; onTimeUp: (value: boolean) => void;
   onEnd: (finished: Pick<Attempt, "status" | "submittedAt">) => void;
 }) {
   const path = "candidate/attempts/" + attempt.id;
@@ -208,6 +251,8 @@ function Exam({ attempt, profile, questions, onEnd }: {
   const delay = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const retries = useRef(0);
   const offline = useRef(false);
+  const cameraLocked = useRef(locked);
+  cameraLocked.current = locked;
   const end = useRef(onEnd);
   end.current = onEnd;
   const dialog = useRef<HTMLDialogElement>(null);
@@ -222,13 +267,14 @@ function Exam({ attempt, profile, questions, onEnd }: {
 
   const flush = useCallback(function drain(): Promise<boolean> {
     if (running.current) return running.current;
+    if (cameraLocked.current) return Promise.resolve(false);
     if (!navigator.onLine) { setState("Waiting for connection"); return Promise.resolve(false); }
     running.current = (async () => {
       const listed = Object.entries(pending.current);
       if (listed.length && active.current) setState("Saving…");
       try {
         for (const [id, entry] of listed) {
-          if (!active.current) return false;
+          if (!active.current || cameraLocked.current) return false;
           await send(path + "/answers/" + id, entry, "PUT");
           confirmed.current[id] = entry;
           if (pending.current[id]?.version === entry.version) delete pending.current[id];
@@ -245,6 +291,10 @@ function Exam({ attempt, profile, questions, onEnd }: {
         return true;
       } catch (failure) {
         if (!active.current) return false;
+        if (failure instanceof RequestError && failure.code === "CAMERA_REQUIRED") {
+          cameraLocked.current = true; onCameraRequired();
+          return false;
+        }
         setState(navigator.onLine ? "Save failed" : "Waiting for connection");
         if (failure instanceof RequestError && failure.status < 500 && ![408, 429].includes(failure.status)) {
           setError(failure.code === "STALE" ? "An answer changed in another tab. Refresh to load the saved version." : message(failure));
@@ -256,10 +306,10 @@ function Exam({ attempt, profile, questions, onEnd }: {
       }
     })().finally(() => { running.current = null; });
     return running.current;
-  }, [path, persist]);
+  }, [path, persist, onCameraRequired]);
 
   function choose(id: string, value: Answer["value"]) {
-    if (timeLeft <= 0 || busy || confirmation) return;
+    if (cameraLocked.current || timeLeft <= 0 || busy || confirmation) return;
     const previous = latest.current[id];
     if (JSON.stringify(previous?.value ?? null) === JSON.stringify(value)) return;
     const entry = { value, version: Math.max(previous?.version ?? 0, confirmed.current[id]?.version ?? 0) + 1 };
@@ -271,10 +321,8 @@ function Exam({ attempt, profile, questions, onEnd }: {
   }
 
   useEffect(() => {
-    active.current = true;
-    clock.current.performance = performance.now();
-    offline.current = !navigator.onLine;
-    setConnection(!offline.current);
+    if (!questions.length) return;
+    setIndex(Math.max(0, questions.findIndex((item) => item.id === attempt.currentQuestion)));
     const stored = readPending(storage);
     for (const q of questions) {
       const item = stored[q.id];
@@ -285,7 +333,16 @@ function Exam({ attempt, profile, questions, onEnd }: {
     }
     setValues(latest.current);
     persist();
-    if (Object.keys(pending.current).length) void flush();
+  }, [questions, attempt.currentQuestion, storage, persist]);
+  useEffect(() => {
+    if (!locked && questions.length && Object.keys(pending.current).length) void flush();
+  }, [locked, questions.length, flush]);
+
+  useEffect(() => {
+    active.current = true;
+    clock.current.performance = performance.now();
+    offline.current = !navigator.onLine;
+    setConnection(!offline.current);
 
     async function heartbeat() {
       if (!navigator.onLine || closing.current) return;
@@ -311,9 +368,16 @@ function Exam({ attempt, profile, questions, onEnd }: {
       if (Object.keys(pending.current).length) setState("Waiting for connection");
     }
     function visibility() {
-      if (navigator.onLine && !closing.current) void send(path + "/activity", {
-        type: "browser.visibility", hidden: document.hidden,
-      }).catch(() => undefined);
+      if (!navigator.onLine || closing.current) return;
+      if (!attempt.test.requireCamera) void send(path + "/activity", { type: "browser.visibility", hidden: document.hidden }).catch(() => undefined);
+      else if (document.hidden) void send(path + "/activity", { type: "integrity.hidden" }).catch(() => undefined);
+    }
+    let wasFullscreen = Boolean(document.fullscreenElement);
+    function fullscreen() {
+      const current = Boolean(document.fullscreenElement);
+      if (wasFullscreen && !current && navigator.onLine && !closing.current)
+        void send(path + "/activity", { type: "integrity.fullscreen_exit" }).catch(() => undefined);
+      wasFullscreen = current;
     }
     function warn(event: BeforeUnloadEvent) {
       if (Object.keys(pending.current).length) event.preventDefault();
@@ -322,6 +386,7 @@ function Exam({ attempt, profile, questions, onEnd }: {
       const server = clock.current.server + performance.now() - clock.current.performance;
       const left = Date.parse(attempt.expiresAt) - server;
       setTimeLeft(left);
+      if (left <= 0) onTimeUp(true);
       if (left > 0 || closing.current || !navigator.onLine) return;
       closing.current = true;
       try {
@@ -341,6 +406,7 @@ function Exam({ attempt, profile, questions, onEnd }: {
     window.addEventListener("offline", disconnected);
     window.addEventListener("beforeunload", warn);
     document.addEventListener("visibilitychange", visibility);
+    if (attempt.test.requireCamera) document.addEventListener("fullscreenchange", fullscreen);
     return () => {
       active.current = false;
       clearInterval(timer); clearInterval(pulse); clearTimeout(delay.current);
@@ -348,13 +414,17 @@ function Exam({ attempt, profile, questions, onEnd }: {
       window.removeEventListener("offline", disconnected);
       window.removeEventListener("beforeunload", warn);
       document.removeEventListener("visibilitychange", visibility);
+      if (attempt.test.requireCamera) {
+        document.removeEventListener("fullscreenchange", fullscreen);
+        if (document.fullscreenElement === document.documentElement) void document.exitFullscreen().catch(() => undefined);
+      }
     };
-  }, [attempt.expiresAt, path, storage, questions, flush, persist]);
+  }, [attempt.expiresAt, attempt.test.requireCamera, path, flush, persist, onTimeUp]);
 
   useEffect(() => {
-    if (!visible || !connection) return;
+    if (!visible || !connection || locked) return;
     void send(path + "/activity", { type: "question.viewed", questionId: visible.id }).catch(() => undefined);
-  }, [visible, path, connection]);
+  }, [visible, path, connection, locked]);
 
   useEffect(() => {
     if (attempt.test.mode !== "all") return;
@@ -380,8 +450,11 @@ function Exam({ attempt, profile, questions, onEnd }: {
   async function submit() {
     setBusy(true); setError("");
     try {
-      await flush();
-      if (Object.keys(pending.current).length) { setError("Wait for pending answers to save before submitting."); return; }
+      if (locked || !questions.length) await running.current;
+      else {
+        await flush();
+        if (Object.keys(pending.current).length) { setError("Wait for pending answers to save before submitting."); return; }
+      }
       const result = await send<Pick<Attempt, "status" | "submittedAt">>(path + "/submit");
       pending.current = {}; persist(); end.current(result);
     } catch (failure) { setError(message(failure)); }
@@ -391,9 +464,10 @@ function Exam({ attempt, profile, questions, onEnd }: {
     setIndex(position);
     if (attempt.test.mode === "all") document.getElementById("question-" + questions[position].id)?.scrollIntoView({ block: "start" });
   }
-  const total = questions.length;
-  const count = questions.filter((q) => answered(values[q.id]?.value)).length;
-  const displayed = attempt.test.mode === "all" ? questions : visible ? [visible] : [];
+  const total = attempt.test.questionCount;
+  const savedOnly = locked || !questions.length;
+  const count = Object.values(savedOnly ? confirmed.current : values).filter((item) => answered(item.value)).length;
+  const displayed = locked ? [] : attempt.test.mode === "all" ? questions : visible ? [visible] : [];
 
   return <main className="wrap exam-layout">
     <section className="card exam-header row between">
@@ -402,13 +476,19 @@ function Exam({ attempt, profile, questions, onEnd }: {
         <span className="pill">{connection ? "Online" : "Offline"}</span></div>
     </section>
     <section className="stack">
-      {error && <p className="alert" role="alert">{error}</p>}
+      {(error || loadError) && <p className="alert" role="alert">{error || loadError}</p>}
       {timeLeft <= 0 && <p className="good" role="status">Time is up. Waiting for confirmation from the server.</p>}
+      {locked ? <section className="card stack compact" role="status">
+        <h2>Questions locked</h2><p>Reconnect your camera to continue. Your timer keeps running. You can submit saved answers.</p>
+      </section> : !questions.length && <p role="status">Loading questions…</p>}
       {displayed.map((q) => {
         const position = questions.indexOf(q);
         const value = values[q.id]?.value;
-        return <fieldset className="card stack exam-question" key={q.id} id={"question-" + q.id} onFocus={() => setIndex(position)} disabled={timeLeft <= 0 || busy || confirmation}>
+        return <fieldset className="card stack exam-question" key={q.id} id={"question-" + q.id} onFocus={() => setIndex(position)}
+          onCopy={attempt.test.requireCamera ? () => { void send(path + "/activity", { type: "integrity.copy", questionId: q.id }).catch(() => undefined); } : undefined}
+          disabled={timeLeft <= 0 || busy || confirmation}>
           <legend className="pill">Question {position + 1} of {total}</legend>
+          {attempt.test.requireCamera && <p className="exam-watermark small muted">Confidential · {attempt.id}</p>}
           <h2>{q.text}</h2>
           {q.image && <img className="question-image" src={q.image} alt="Question illustration" />}
           {q.type === "number" ? <NumericAnswer key={q.id} value={value} save={(next) => choose(q.id, next)} /> : <div className="stack compact">
@@ -429,7 +509,7 @@ function Exam({ attempt, profile, questions, onEnd }: {
           {answered(value) && <div><button className="secondary" type="button" onClick={() => choose(q.id, null)}>Clear answer</button></div>}
         </fieldset>;
       })}
-      {attempt.test.mode === "one" && <div className="row between">
+      {attempt.test.mode === "one" && !savedOnly && <div className="row between">
         <button className="secondary" disabled={!index} onClick={() => go(index - 1)}>Previous</button>
         <button className="secondary" disabled={index === total - 1} onClick={() => go(index + 1)}>Next</button>
       </div>}
@@ -439,19 +519,21 @@ function Exam({ attempt, profile, questions, onEnd }: {
         <h2>Questions</h2>
         <progress value={count} max={total || 1} aria-label="Assessment progress" />
         <p className="small">{count} answered · {total - count} unanswered</p>
-        <div className="question-numbers">{questions.map((q, position) => <button key={q.id} type="button"
+        {!locked && <div className="question-numbers">{questions.map((q, position) => <button key={q.id} type="button"
           aria-current={position === index ? "step" : undefined} aria-label={`Question ${position + 1}, ${answered(values[q.id]?.value) ? "answered" : "unanswered"}`}
-          className={answered(values[q.id]?.value) ? "number answered" : "number"} onClick={() => go(position)}>{position + 1}</button>)}</div>
+          className={answered(values[q.id]?.value) ? "number answered" : "number"} onClick={() => go(position)}>{position + 1}</button>)}</div>}
       </section>
-      {attempt.test.cameraMonitoring && <ShareCamera attemptId={attempt.id} ended={timeLeft <= 0} />}
+      {attempt.test.cameraMonitoring && !attempt.test.requireCamera && <ShareCamera path={path + "/camera"} ended={timeLeft <= 0} />}
     </aside>
     <footer className="card exam-footer row between">
-      <p aria-live="polite" className="small">{state}{state === "Save failed" && <button className="text-button" onClick={() => flush()}>Retry</button>}</p>
+      <p aria-live="polite" className="small">{savedOnly ? "Answer editing paused" : state}
+        {!savedOnly && state === "Save failed" && <button className="text-button" onClick={() => flush()}>Retry</button>}</p>
       <button disabled={busy || !connection || timeLeft <= 0} onClick={() => setConfirmation(true)}>Submit assessment</button>
     </footer>
     <dialog ref={dialog} onCancel={() => setConfirmation(false)} className="card stack" aria-labelledby="submit-title">
       <h2 id="submit-title">Submit assessment?</h2>
       <p>{count} answered · {total - count} unanswered · {total} total</p>
+      {savedOnly && <p className="muted">Only answers saved by the server will be submitted.</p>}
       <p className="muted">You cannot change your answers after submitting.</p>
       {error && <p role="alert" className="alert">{error}</p>}
       <div className="row"><button onClick={submit} disabled={busy}>{busy ? "Submitting…" : "Confirm submission"}</button>

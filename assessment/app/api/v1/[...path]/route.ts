@@ -3,7 +3,7 @@ import { z } from "zod";
 import { answer, activity, configuration, email, invite, question, release, uuid } from "../../../../lib/validation";
 import { ApiError, rpc, service, session, setting, signOut, verify } from "../../../../lib/supabase";
 import { demoCandidateOrigin, demoEmails, demoRole } from "../../../../lib/demo";
-import { cameraAccess } from "../../../../lib/camera";
+import { cameraAccess, requiredCamera } from "../../../../lib/camera";
 import { exportRows, importRows } from "../../../../lib/spreadsheets";
 import { processJobs, verifyCron } from "../../../../lib/jobs";
 import { readImage, uploadImage } from "../../../../lib/media";
@@ -25,6 +25,7 @@ const routes = {
     ["GET invitations", "invitations"], ["POST invitations", "invite"], ["POST invitations/import", "invite_import"],
     ["DELETE invitations/*", "revoke"], ["POST invitations/*/resend", "resend"], ["POST invitations/*/remind", "remind"],
     ["GET attempts/*", "attempt"], ["GET attempts/*/answers", "answers"], ["GET attempts/*/activity", "activity"],
+    ["PUT attempts/*/integrity-review", "integrity_review"], ["PUT invitations/*/camera-accommodation", "camera_accommodation"],
     ["POST tests/*/camera", "camera"],
     ["GET question-bank", "bank"], ["POST question-bank", "bank_save"], ["PATCH question-bank/*", "bank_save"],
     ["DELETE question-bank/*", "bank_delete"], ["PATCH questions/*", "question_replace"], ["DELETE questions/*", "question_delete"],
@@ -35,6 +36,8 @@ const routes = {
     ["GET attempts/*", "resume"], ["GET attempts/*/questions", "questions"], ["PUT attempts/*/answers/*", "answer"],
     ["POST attempts/*/submit", "submit"], ["POST attempts/*/activity", "activity"], ["GET results", "results"],
     ["GET results/*", "result"], ["POST attempts/*/camera", "camera"],
+    ["GET tests/*/camera", "camera_state"], ["POST tests/*/camera", "camera_join"],
+    ["PUT tests/*/camera", "camera_check"], ["DELETE tests/*/camera", "camera_stop"],
   ]),
 };
 
@@ -97,7 +100,8 @@ async function handle(request: Request, { params }: Params): Promise<Response> {
     if (method !== "GET" && request.headers.get("Origin") !== origin)
       throw new ApiError("BAD_ORIGIN", 403);
     if (area === "media" && method === "GET" && segments.length === 1) {
-      return await readImage((await session()).profile.id, uuid.parse(segments[0]));
+      const { profile, device } = await session();
+      return await readImage(profile.id, uuid.parse(segments[0]), device);
     }
     if (area === "admin" && endpoint === "media" && method === "POST") {
       if ((await session()).profile.role !== "admin") throw new ApiError("FORBIDDEN", 403);
@@ -147,6 +151,9 @@ async function handle(request: Request, { params }: Params): Promise<Response> {
     let target = base.target;
     let payload: unknown = { offset: offset.parse(url.searchParams.get("offset") ?? "0") };
     if (area === "candidate") {
+      if (action === "camera_state" || action === "camera_join" || action === "camera_check" || action === "camera_stop")
+        return json(await requiredCamera(profile.id, device, uuid.parse(target), action === "camera_state" ? "state"
+          : action === "camera_join" ? "join" : action === "camera_check" ? "check" : "stop"));
       if (action === "results") return json(await rpc("results", { actor: profile.id }));
       if (action === "start") payload = z.object({ acknowledged: z.literal(true) }).parse(await body(request));
       if (action === "activity") payload = activity.parse(await body(request));
@@ -168,6 +175,8 @@ async function handle(request: Request, { params }: Params): Promise<Response> {
     if (action === "question_reorder") payload = z.object({ ids: z.array(uuid).min(1).max(200) }).parse(await body(request));
     if (action === "schedule") payload = release.parse(await body(request));
     if (action === "administrator") payload = z.object({ enabled: z.boolean(), name: z.string().trim().min(1).max(150).optional() }).parse(await body(request));
+    if (action === "camera_accommodation") payload = z.object({ reason: z.string().trim().min(1).max(200) }).parse(await body(request));
+    if (action === "activity") payload = { ...(payload as { offset: number }), integrity: url.searchParams.get("integrity") === "true" };
     if (action === "invitations") target = uuid.parse(url.searchParams.get("testId"));
     if (action === "invite") {
       const input = z.object({ testId: uuid, candidates: z.array(invite).min(1).max(500) }).parse(await body(request));

@@ -84,6 +84,11 @@ begin
     raise exception 'Browser roles can read protected questions';
   exception when insufficient_privilege then null;
   end;
+  begin
+    perform public.assessment_camera('4aba4b0e-8d17-4c73-ba68-0adabc1eb47c',gen_random_uuid(),gen_random_uuid(),'update',now(),true);
+    raise exception 'A browser role can claim server camera verification';
+  exception when insufficient_privilege then null;
+  end;
 end $$;
 
 set local request.jwt.claim.sub = '0eba10e0-7561-4dda-94fa-1428f9cbfe04';

@@ -30,8 +30,8 @@ export async function uploadImage(file: File) {
   return { url: "/api/v1/media/" + id };
 }
 
-export async function readImage(actor: string, id: string) {
-  if (!await rpc("image_access", { actor, target: id })) throw new ApiError("NOT_FOUND", 404);
+export async function readImage(actor: string, id: string, device: string) {
+  if (!await rpc("image_access", { actor, target: id, device })) throw new ApiError("NOT_FOUND", 404);
   const source = await storage(bucket + id, { method: "GET" });
   const data = await source.arrayBuffer();
   return new Response(data, { headers: { "Content-Type": mime(new Uint8Array(data)), "Cache-Control": "private, no-store",
