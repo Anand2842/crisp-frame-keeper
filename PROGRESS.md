@@ -1,6 +1,6 @@
 # Employee Aptitude Assessment Platform
 
-This checklist tracks the finalized PRD. Verified checkpoints are pushed to the [assessment-platform branch](https://github.com/Anand2842/crisp-frame-keeper/tree/assessment-platform). A phase is complete after its implementation and acceptance checks pass.
+This checklist tracks the finalized PRD. The verified assessment app is available on [main](https://github.com/Anand2842/crisp-frame-keeper/tree/main). Phase checkpoints were recorded on [assessment-platform](https://github.com/Anand2842/crisp-frame-keeper/tree/assessment-platform). A phase is complete after its implementation and acceptance checks pass.
 
 | Phase | Status | GitHub |
 | --- | --- | --- |
@@ -64,7 +64,6 @@ This checklist tracks the finalized PRD. Verified checkpoints are pushed to the 
 ## Verification log
 
 - Foundation passed on the isolated local Supabase project. SQL checks confirmed RLS and private data boundaries. Chrome verified admin sign-in, magic-link single use, unauthenticated access rejection, and cross-origin mutation rejection.
-- The standalone app uses a distinct GitHub branch so the connected Lovable branch does not receive the stack change automatically.
 
 - Seven browser workflows passed in each of Chrome, Firefox, and WebKit, including mobile-width keyboard sign-in. Seven unit tests and the PostgreSQL authorization and scoring assertions passed.
 - The production build and type check passed. The dependency audit reported zero known vulnerabilities at verification time.
