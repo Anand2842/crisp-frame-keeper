@@ -93,8 +93,14 @@ All 200 saved-answer events reached the subscriber and all 200 attempts were sco
 - The email worker claims jobs individually within its execution deadline. Cron health now verifies actual worker HTTP responses. The health check reported an inactive worker in a rollback-only test.
 - Upload, JSON, and webhook bodies are bounded while being read. Multipart uploads also work without a declared content length.
 
+### Managed Supabase staging
+
+- A dedicated Supabase project in Mumbai is healthy. Public sign-up attempts were denied. The database authorization and scoring checks passed, and row-level security was verified on all 13 private application tables.
+- Chrome connected the production build running on this Mac to managed Supabase Auth, PostgreSQL, Storage, and Realtime. Synthetic users completed magic-link sign-in, individual and CSV invitations, both exam modes, answer persistence and refresh, submission, and CSV/XLSX exports. The private image API and test ownership checks passed.
+- Hosted Supabase Cron finalized a timed-out attempt and published a second attempt's results after the configured release time. The local email sink received one result notification from the queue when the worker was run twice.
+- The first browser run missed a live update while connecting. A repeat received the update. The subscription readiness check is being verified before closing the staging checklist item.
+
 ### Hosted launch gate
 
-- A dedicated Supabase staging project in Mumbai is healthy. Auth settings confirm public sign-up is disabled. Staging uses synthetic test data.
 - The only signed-in Vercel team is on Hobby. An approved commercial-use team is pending.
 - Production Supabase provisioning, managed backup and alert configuration, the verified Resend sender, and the designated administrator/test recipient are pending.
