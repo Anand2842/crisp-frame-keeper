@@ -96,6 +96,7 @@ export function Portal({ demo }: { demo: DemoRole | null }) {
             <button disabled={busy}>{busy ? "Requesting link…" : "Send sign-in link"}</button>
           </form>}
           {error && <p className="alert" role="alert">{error}</p>}
+          <p className="small"><a href="/guide">Candidate guide for the AIASA Core Member Assessment</a></p>
         </>}
       </section>
     </main>}

@@ -65,6 +65,8 @@ pre { white-space: pre-wrap; }
 .test-picker { max-width: 34rem; }
 .metric { display: grid; gap: .2rem; }
 .metric strong { font-size: 1.55rem; font-variant-numeric: tabular-nums; }
+.guide-facts .metric { align-content: start; }
+.metric strong.guide-fact { font-size: 1.1rem; line-height: 1.35; }
 .monitoring-metrics { grid-template-columns: repeat(auto-fit,minmax(110px,1fr)); }
 .text-button { background: none; color: var(--accent); border: 0; padding: 0 .2rem; min-height: 0; text-decoration: underline; }
 .choice-edit { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: end; gap: .65rem; }
