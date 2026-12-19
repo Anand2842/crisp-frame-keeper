@@ -64,7 +64,7 @@ main.wrap { max-width: 1320px; padding: 2rem 1.25rem; margin: 0 auto; }
 .auth-title { font-size: 1.45rem; }
 .icon { width: 1.35rem; height: 1.35rem; flex: none; }
 .fact-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,215px),1fr)); gap: .7rem; }
-.fact-grid li { display: flex; gap: .75rem; align-items: flex-start; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--gold); border-radius: 8px; padding: .8rem .9rem; }
+.fact-grid li { display: flex; gap: .75rem; align-items: flex-start; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: .8rem .9rem; }
 .fact-grid li .icon { color: var(--accent); margin-top: .1rem; }
 .fact-grid li > span { display: grid; gap: .1rem; }
 .fact-grid strong { font-size: 1.05rem; line-height: 1.3; }

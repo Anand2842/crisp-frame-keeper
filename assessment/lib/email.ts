@@ -22,7 +22,7 @@ export function renderEmail({ kind, subject, body, url, origin }: { kind: string
     const lines = block.split("\n").map((line) => line.trim()).filter(Boolean);
     const facts = lines.map((line) => line.match(/^([A-Z][A-Za-z ]{1,24}):\s+(.+)$/));
     if (lines.length > 1 && facts.every(Boolean)) {
-      return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 18px;border:1px solid #eadfd3;border-left:4px solid ${gold};border-radius:6px;background:#fdfaf5;">
+      return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 18px;border:1px solid #f0dfb8;border-radius:6px;background:#fdf6e6;">
 ${facts.map((match) => `<tr><td style="padding:8px 12px;color:${muted};font-size:13px;width:34%;vertical-align:top;">${escape(match![1])}</td>
 <td style="padding:8px 12px;color:${ink};font-size:15px;font-weight:600;">${linkify(match![2])}</td></tr>`).join("\n")}</table>`;
     }
