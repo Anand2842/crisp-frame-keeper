@@ -32,7 +32,7 @@ export default function ConfirmLink() {
       <section className="auth-card card stack">
         <h1>Confirm sign-in</h1>
         {!ready ? <p role="status">Reading your link…</p> : token
-          ? <button onClick={confirm} disabled={busy}>{busy ? "Signing in…" : "Continue to Aptitude"}</button>
+          ? <button onClick={confirm} disabled={busy}>{busy ? "Signing in…" : "Continue to AIASA Assessments"}</button>
           : <p>This sign-in link is incomplete.</p>}
         {error && <p role="alert" className="alert">{error}</p>}
         <a href="/">Request a new sign-in link</a>

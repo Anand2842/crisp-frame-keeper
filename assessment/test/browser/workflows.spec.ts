@@ -21,13 +21,13 @@ async function jobs(api: APIRequestContext) {
 }
 async function confirmLink(page: Page, link: string) {
   await page.goto(link);
-  await page.getByRole("button", { name: "Continue to Aptitude" }).click();
+  await page.getByRole("button", { name: "Continue to AIASA Assessments" }).click();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
 }
 async function magicLink(page: Page, email: string, requestLink = true) {
   if (requestLink) {
     await page.goto("/");
-    await page.getByRole("textbox", { name: "Work email" }).fill(email);
+    await page.getByRole("textbox", { name: "Email address" }).fill(email);
     await page.getByRole("button", { name: "Send sign-in link" }).click();
     await expect(page.getByRole("status")).toContainText("If this address has access");
   }
@@ -91,7 +91,7 @@ test("foundation separates roles and consumes a magic link once", async ({ brows
   });
   expect(crossSite.status()).toBe(403);
   await incognito.goto(adminLink);
-  await incognito.getByRole("button", { name: "Continue to Aptitude" }).click();
+  await incognito.getByRole("button", { name: "Continue to AIASA Assessments" }).click();
   await expect(incognito.getByText("This sign-in link has expired or has already been used.")).toContainText("expired or has already been used");
   await expect(admin.getByRole("heading", { name: "Overview" })).toBeVisible();
   await incognito.close();
@@ -626,7 +626,7 @@ test("bulk invitations deduplicate and revocation survives a previously sent lin
   await api(admin, "admin/invitations/" + rows[0].id, {}, "DELETE");
   const candidate = await browser.newPage();
   await candidate.goto(link!);
-  await candidate.getByRole("button", { name: "Continue to Aptitude" }).click();
+  await candidate.getByRole("button", { name: "Continue to AIASA Assessments" }).click();
   await expect(candidate.getByText("This sign-in link has expired or has already been used.")).toBeVisible();
   await candidate.close();
 });
@@ -655,7 +655,7 @@ test("question uploads are private and enforce image format", async ({ browser }
 test("mobile sign-in stays in the viewport and supports keyboard submission", async ({ browser, browserName }) => {
   const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
   await page.goto("/");
-  const email = page.getByRole("textbox", { name: "Work email" });
+  const email = page.getByRole("textbox", { name: "Email address" });
   await expect(email).toBeVisible();
   await email.focus();
   await page.keyboard.type("keyboard@example.test");

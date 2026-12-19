@@ -1,16 +1,17 @@
 import type { Metadata } from "next";
+import { exam } from "../../lib/event";
 import { Header } from "../portal";
 
 export const metadata: Metadata = { title: "Candidate guide | AIASA Core Member Assessment" };
 
 // Public page for candidates: everything to know before the AIASA Core Member Assessment.
 const facts = [
-  ["Date", "Monday, 21 December 2026"],
-  ["Starts", "12:30 PM IST"],
-  ["Start by", "12:45 PM IST"],
-  ["Closes", "1:15 PM IST"],
-  ["Questions", "30, one at a time"],
-  ["Time", "55 seconds per question, 30 minutes in total"],
+  ["Date", exam.dateLong],
+  ["Starts", exam.opens],
+  ["Start by", exam.startBy + " IST"],
+  ["Closes", exam.closes],
+  ["Questions", `${exam.questions}, one at a time`],
+  ["Time", `${exam.secondsPerQuestion} seconds per question, ${exam.minutes} minutes in total`],
 ];
 
 export default function Guide() {

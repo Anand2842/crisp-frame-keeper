@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { ApiError, rpc, service, setting } from "./supabase";
+import { renderEmail } from "./email";
 
 type Job = {
   id: string; kind: "invitation" | "resend" | "reminder" | "submission" | "results" | "signin";
@@ -66,7 +67,8 @@ async function deliver(job: Job, signal: AbortSignal) {
     method: "POST", signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]), headers: {
       "Authorization": "Bearer " + setting("RESEND_API_KEY"), "Content-Type": "application/json",
       "Idempotency-Key": job.id,
-    }, body: JSON.stringify({ from: setting("RESEND_FROM"), to: [job.recipient], subject, text: body + "\n\n" + url }),
+    }, body: JSON.stringify({ from: setting("RESEND_FROM"), to: [job.recipient], subject, text: body + "\n\n" + url,
+      html: renderEmail({ kind: job.kind, subject, body, url, origin: new URL(origin).origin }) }),
   });
   if (!response.ok) throw new ApiError("RESEND_HTTP_" + response.status, 502);
   const data = await response.json() as { id?: string };

@@ -209,7 +209,7 @@ function Invitations({ testId, readOnly }: { testId: string; readOnly?: boolean 
   return <>
     {!readOnly && <>
       <form className="card stack" onSubmit={invite}>
-        <h2>Invite an employee</h2>
+        <h2>Invite a candidate</h2>
         <div className="grid">
           <label>Full name<input name="name" required maxLength={150} /></label>
           <label>Work email<input name="email" type="email" required maxLength={254} /></label>
@@ -227,7 +227,7 @@ function Invitations({ testId, readOnly }: { testId: string; readOnly?: boolean 
     {notice && <p className="good" role="status">{notice}</p>}
     {error && <p className="alert" role="alert">{error}</p>}
     <section className="card stack">
-      <div className="row between"><h2>{readOnly ? "Assigned employees" : "Invitation history"}</h2>
+      <div className="row between"><h2>{readOnly ? "Assigned candidates" : "Invitation history"}</h2>
         <label>Search<input value={search} onChange={(event) => setSearch(event.target.value)} /></label></div>
       <div className="table-wrap"><table><thead><tr><th>Candidate</th><th>Employee ID</th><th>Department</th><th>Status</th>
         {!readOnly && <><th>Delivery</th><th>Actions</th></>}</tr></thead>

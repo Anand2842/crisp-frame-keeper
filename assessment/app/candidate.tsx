@@ -156,7 +156,7 @@ export function Candidate({ profile }: { profile: Profile }) {
   return <>{camera}<main className="wrap candidate-wrap stack">
     {error && <p className="alert" role="alert">{error}</p>}
     {mode === "list" && <>
-      <header className="stack compact"><p className="eyebrow">Employee assessments</p><h1>Your assessments</h1>
+      <header className="stack compact"><p className="eyebrow">AIASA assessments</p><h1>Your assessments</h1>
         <p className="muted">{profile.full_name}{profile.employee_id ? ` · ${profile.employee_id}` : ""}</p></header>
       {loading ? <p role="status">Loading assessments…</p> : !tests.length && <p className="card muted">No assessment is assigned to this account.</p>}
       {[...tests].sort((a, b) => Number(a.attemptStatus === "submitted" || a.attemptStatus === "expired") -

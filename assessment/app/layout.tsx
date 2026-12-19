@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./styles.css";
 
 export const metadata: Metadata = {
-  title: "Aptitude | Employee assessments",
-  description: "Invitation-only employee assessments.",
+  title: "AIASA Assessments",
+  description: "Invitation-only assessments of the All India Agricultural Students Association.",
   robots: { index: false, follow: false },
 };
 

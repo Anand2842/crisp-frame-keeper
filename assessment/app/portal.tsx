@@ -5,11 +5,15 @@ import { message, RequestError, send } from "../lib/client";
 import { demoCandidateLink, demoEmails, type DemoRole } from "../lib/demo";
 import { Admin } from "./admin";
 import { Candidate } from "./candidate";
+import { Landing } from "./landing";
 import type { Profile } from "../lib/supabase";
 
 export function Header({ children }: { children?: ReactNode }) {
   return <header className="appbar">
-    <div className="brand"><span className="brand-mark" aria-hidden="true">A</span> Aptitude</div>
+    <a className="brand" href="/">
+      <img src="/aiasa-emblem.jpg" alt="" width={42} height={42} />
+      <span className="brand-name"><strong>AIASA</strong><span>All India Agricultural Students Association</span></span>
+    </a>
     {children}
   </header>;
 }
@@ -74,10 +78,10 @@ export function Portal({ demo }: { demo: DemoRole | null }) {
     {profile ? <>
       {error && <div className="wrap"><p className="alert" role="alert">{error}</p></div>}
       {profile.role === "admin" ? <Admin demo={demo === "admin" && profile.email === demoEmails.admin} /> : <Candidate profile={profile} />}
-    </> : <main className="auth-wrap">
+    </> : <Landing>
       <section className="auth-card card stack" aria-labelledby="sign-in-title">
-        <p className="eyebrow">Employee assessments</p>
-        <h1 id="sign-in-title">{demo ? "Try Aptitude" : "Sign in"}</h1>
+        <p className="eyebrow">Candidates and administrators</p>
+        <h2 id="sign-in-title" className="auth-title">{demo ? "Try the demo" : "Sign in"}</h2>
         {profile === undefined ? <p role="status">Checking your session…</p> : <>
           {demo && <div className="stack compact demo-entry">
             <button type="button" onClick={openDemo} disabled={busy}>
@@ -86,19 +90,19 @@ export function Portal({ demo }: { demo: DemoRole | null }) {
             {demo === "admin" && <a href={demoCandidateLink} target="_blank" rel="noopener" className="button secondary">Open candidate demo</a>}
           </div>}
           {sent ? <>
-            <h2>Check your work email</h2>
+            <h3>Check your email</h3>
             <p className="good" role="status">If this address has access, you’ll receive a secure sign-in link. Open the newest link to continue.</p>
             <button type="button" className="secondary" onClick={() => setSent(false)}>Use another email</button>
           </> : <form onSubmit={signIn} className="stack">
-            {demo && <h2>Sign in with email</h2>}
-            <p className="muted">Use the work email address on your invitation.</p>
-            <label>Work email<input name="email" type="email" autoComplete="email" required maxLength={254} /></label>
+            {demo && <h3>Sign in with email</h3>}
+            <p className="muted">Enter the email address your invitation was sent to. We’ll email you a secure sign-in link.</p>
+            <label>Email address<input name="email" type="email" autoComplete="email" required maxLength={254} /></label>
             <button disabled={busy}>{busy ? "Requesting link…" : "Send sign-in link"}</button>
           </form>}
           {error && <p className="alert" role="alert">{error}</p>}
-          <p className="small"><a href="/guide">Candidate guide for the AIASA Core Member Assessment</a></p>
+          <p className="small muted">Invitations come from assessments@meetpass.live. Check your spam folder if you can’t find yours.</p>
         </>}
       </section>
-    </main>}
+    </Landing>}
   </>;
 }

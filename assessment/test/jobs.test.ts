@@ -50,3 +50,16 @@ test("the worker deadline leaves later notifications available for other workers
   expect(await processJobs()).toEqual({ processed: 1, failures: 1 });
   expect(db.mock.calls.map(([operation]) => operation)).toEqual(["maintenance", "jobs"]);
 });
+
+test("branded emails escape content, tabulate facts and link the action", async () => {
+  const { renderEmail } = await import("../lib/email");
+  const html = renderEmail({ kind: "invitation", subject: "Invite <now>", origin: "https://exam.example",
+    url: "https://exam.example/confirm#token=a&b", body: "Hello <b>you</b>.\n\nDate: Monday\nStarts: 12:30 PM IST\n\nGuide: https://exam.example/guide" });
+  expect(html).toContain("Invite &lt;now&gt;");
+  expect(html).toContain("Hello &lt;b&gt;you&lt;/b&gt;.");
+  expect(html).toMatch(/>Date<\/td>[\s\S]*>Monday<\/td>/);
+  expect(html).toContain('href="https://exam.example/confirm#token=a&amp;b"');
+  expect(html).toContain("https://exam.example/aiasa-banner.png");
+  expect(html).toContain("Sign in to the assessment");
+  expect(html).not.toContain("<b>you</b>");
+});
