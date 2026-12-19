@@ -67,18 +67,21 @@ type ReportRow = {
   name: string; employeeId: string | null; department: string | null; title: string;
   startedAt: string | null; submittedAt: string | null; attemptStatus: string | null; status: string;
   result: null | { total: number; score: number; percentage: number; correct: number; incorrect: number; unanswered: number; passed: boolean };
+  flags: null | { away: number; fullscreen: number; copy: number; camera: number; decoy: number };
 };
 async function report(actor: string, target: string, format: string) {
   if (!["csv", "xlsx"].includes(format)) throw new ApiError("INVALID_FORMAT", 422);
   const heading = ["Candidate name", "Employee ID", "Department", "Test name", "Started at", "Submitted at",
-    "Time taken (seconds)", "Total marks", "Marks obtained", "Percentage", "Correct", "Incorrect", "Unanswered", "Passed", "Status"];
+    "Time taken (seconds)", "Total marks", "Marks obtained", "Percentage", "Correct", "Incorrect", "Unanswered", "Passed", "Status",
+    "Left exam window", "Fullscreen exits", "Copy attempts", "Camera drops", "Decoy answers"];
   const rows: Array<Array<string | number | boolean | null>> = [heading];
   for (let page = 0; ; page += 500) {
     const response = await rpc<ReportRow[]>("admin", { actor, action: "results", target, payload: { offset: page } });
     for (const r of response) rows.push([r.name, r.employeeId, r.department, r.title, r.startedAt, r.submittedAt,
       r.startedAt && r.submittedAt ? Math.round((Date.parse(r.submittedAt) - Date.parse(r.startedAt)) / 1000) : null,
       r.result?.total ?? null, r.result?.score ?? null, r.result?.percentage ?? null, r.result?.correct ?? null,
-      r.result?.incorrect ?? null, r.result?.unanswered ?? null, r.result?.passed ?? null, r.attemptStatus ?? r.status]);
+      r.result?.incorrect ?? null, r.result?.unanswered ?? null, r.result?.passed ?? null, r.attemptStatus ?? r.status,
+      r.flags?.away ?? null, r.flags?.fullscreen ?? null, r.flags?.copy ?? null, r.flags?.camera ?? null, r.flags?.decoy ?? null]);
     if (response.length < 500) break;
   }
   return exportRows(rows, format);

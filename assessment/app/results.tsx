@@ -97,10 +97,12 @@ export function Results({ test, refresh }: { test: TestDetail; refresh: () => Pr
       <div className="row between"><h2>Candidate results</h2><div className="row">
         <a className="button secondary" href={"/api/v1/" + base + "/export?format=csv"}>Download CSV</a>
         <a className="button secondary" href={"/api/v1/" + base + "/export?format=xlsx"}>Download Excel</a></div></div>
-      <div className="table-wrap"><table><thead><tr><th>Candidate</th><th>Employee ID</th><th>Department</th><th>Score</th><th>Percentage</th><th>Outcome</th></tr></thead>
+      <div className="table-wrap"><table><thead><tr><th>Candidate</th><th>Employee ID</th><th>Department</th><th>Score</th><th>Percentage</th><th>Outcome</th><th>Integrity flags</th></tr></thead>
         <tbody>{rows.map((row) => <tr key={row.id}><td>{row.name}</td><td>{row.employeeId ?? "—"}</td><td>{row.department ?? "—"}</td>
           <td>{row.result ? `${row.result.score} / ${row.result.total}` : "—"}</td><td>{row.result ? row.result.percentage + "%" : "—"}</td>
-          <td>{row.result ? row.result.passed ? "Passed" : "Failed" : row.attemptStatus ?? row.status}</td></tr>)}</tbody></table></div>
+          <td>{row.result ? row.result.passed ? "Passed" : "Failed" : row.attemptStatus ?? row.status}</td>
+          <td>{flagSummary(row.flags)}</td></tr>)}</tbody></table></div>
+      <p className="small muted">Integrity flags count times the candidate left the exam window, exited fullscreen, tried to copy, lost the camera, and chose the decoy answer shown only in anti-scan text. Several decoy answers suggest a photo of the screen was read by AI.</p>
       {!rows.length && <p className="muted">No candidates are assigned.</p>}
     </section>
     {completed.length > 0 && <div className="grid">
@@ -116,4 +118,11 @@ export function Results({ test, refresh }: { test: TestDetail; refresh: () => Pr
         </tbody></table></section>
     </div>}
   </>;
+}
+
+function flagSummary(flags: LiveRow["flags"]) {
+  if (!flags) return "—";
+  const parts = ([["Left window", flags.away], ["Fullscreen exits", flags.fullscreen], ["Copy attempts", flags.copy],
+    ["Camera drops", flags.camera], ["Decoy answers", flags.decoy]] as const).filter(([, count]) => count > 0);
+  return parts.length ? parts.map(([label, count]) => `${label} ${count}`).join(" · ") : "None";
 }

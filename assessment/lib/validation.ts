@@ -19,6 +19,10 @@ export const configuration = z.object({
   randomization: z.enum(["fixed", "questions", "questions_options"]),
   cameraMonitoring: z.boolean().default(false),
   requireCamera: z.boolean().default(false),
+  // Seconds allowed per question (0 = off). When on, questions are served one at a time with no going back.
+  questionSeconds: z.number().int().min(0).max(600).default(0),
+  // Decoy text behind each question to mislead phone photos read by AI, and flag answers that follow it.
+  scanShield: z.boolean().default(false),
   startsAt: timestamp, endsAt: timestamp, resultAt: timestamp.nullable(),
   timezone, simultaneous: z.boolean(), notify: z.boolean(), review: z.boolean(),
 }).superRefine((test, ctx) => {
@@ -28,9 +32,18 @@ export const configuration = z.object({
   if (test.resultAt && test.simultaneous && Date.parse(test.resultAt) < Date.parse(test.endsAt)) ctx.addIssue({
     code: "custom", path: ["resultAt"], message: "A simultaneous release must be after the test closes.",
   });
-}).transform((test) => test.requireCamera ? {
-  ...test, cameraMonitoring: true, mode: "one" as const, randomization: "questions_options" as const,
-} : test);
+  if (test.questionSeconds > 0 && test.questionSeconds < 10) ctx.addIssue({
+    code: "custom", path: ["questionSeconds"], message: "Allow at least 10 seconds per question.",
+  });
+  // The server allows a 2-second grace per question, so the whole sequence must fit in the duration.
+  if (test.questionSeconds > 0 && test.questionCount * (test.questionSeconds + 2) > test.durationSeconds) ctx.addIssue({
+    code: "custom", path: ["questionSeconds"], message: "Time per question for all questions must fit within the duration.",
+  });
+}).transform((test) => ({
+  ...test,
+  ...(test.requireCamera ? { cameraMonitoring: true, randomization: "questions_options" as const } : {}),
+  ...(test.requireCamera || test.questionSeconds > 0 ? { mode: "one" as const } : {}),
+}));
 
 export const question = z.object({
   type: z.enum(["single", "multiple", "number"]), text: text(6000).min(1),
@@ -70,10 +83,12 @@ export const activity = z.discriminatedUnion("type", [
   z.object({ type: z.literal("integrity.hidden") }),
   z.object({ type: z.literal("integrity.fullscreen_exit") }),
   z.object({ type: z.literal("integrity.copy"), questionId: uuid }),
+  z.object({ type: z.literal("integrity.blur") }),
+  z.object({ type: z.literal("question.advance"), questionId: uuid }),
 ]);
 export type TestConfiguration = z.infer<typeof configuration>;
 export type Question = z.infer<typeof question>;
 export type SafeQuestion = Pick<Question, "type" | "text" | "marks" | "image" | "topic" | "difficulty"> & {
-  id: string; options: Array<{ id: string; text: string }>;
+  id: string; options: Array<{ id: string; text: string }>; decoy?: string;
 };
 export type Answer = z.infer<typeof answer>;

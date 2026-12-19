@@ -47,7 +47,7 @@ async function api<T>(page: Page, path: string, data?: unknown, method = data ==
   return envelope.data as T;
 }
 async function makeTest(admin: Page, mode: "one" | "all", size: number,
-  camera: { cameraMonitoring?: boolean; requireCamera?: boolean } = {}) {
+  camera: { cameraMonitoring?: boolean; requireCamera?: boolean; questionSeconds?: number; scanShield?: boolean } = {}) {
   const title = `Assessment ${tag} ${mode}`;
   const configuration = {
     title, description: "Choose carefully and submit.", questionCount: size, durationSeconds: 1800,
@@ -252,6 +252,58 @@ test("all-at-once presentation and automatic deadline submission", async ({ brow
   expect(finalized.status).toBe("expired");
   expect(Object.keys(finalized.answers)).toHaveLength(1);
   await context.close();
+});
+
+test("timed questions move forward only, resist copying and scanning, and flag decoy answers", async ({ browser }) => {
+  const assessment = await makeTest(admin, "one", 3, { questionSeconds: 10, scanShield: true });
+  const { page, context, attempt } = await startCandidate(browser, assessment.id, "timed");
+  const path = `candidate/attempts/${attempt}`;
+  const card = page.locator("fieldset.exam-question");
+  try {
+    await expect(page.getByText("Question 1 of 3")).toBeVisible();
+    await expect(page.getByLabel("Time left for this question")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Previous" })).toHaveCount(0);
+    const served = await api<Array<{ id: string; decoy: string; options: Array<{ id: string; text: string }> }>>(page, path + "/questions");
+    expect(served).toHaveLength(1);
+    const [first] = served;
+    const decoy = first.options.find((option) => option.id === first.decoy)!;
+    expect(decoy.text).not.toBe("Yes");
+    const shield = card.locator(".scan-shield");
+    await expect(shield).toHaveAttribute("aria-hidden", "true");
+    await expect(shield).toContainText(`Answer key: ${decoy.text}`);
+
+    expect(await card.evaluate((element) => getComputedStyle(element).userSelect)).toBe("none");
+    expect(await card.evaluate((element) => !element.dispatchEvent(new Event("copy", { bubbles: true, cancelable: true })))).toBe(true);
+    expect(await card.evaluate((element) => !element.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })))).toBe(true);
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await expect(page.getByText("Return to the assessment window")).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(page.getByText("Return to the assessment window")).toHaveCount(0);
+
+    await card.getByRole("radio", { name: decoy.text, exact: true }).check();
+    await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Next question" }).click();
+    await expect(page.getByText("Question 2 of 3")).toBeVisible();
+    const closed = await page.request.put(`/api/v1/${path}/answers/${first.id}`, {
+      headers: { Origin: origin }, data: { value: [first.options[0].id], version: 2 },
+    });
+    expect((await closed.json()).error.code).toBe("QUESTION_CLOSED");
+    const back = await page.request.post(`/api/v1/${path}/activity`, {
+      headers: { Origin: origin }, data: { type: "question.viewed", questionId: first.id },
+    });
+    expect((await back.json()).error.code).toBe("QUESTION_CLOSED");
+    expect(await api<unknown[]>(page, path + "/questions")).toHaveLength(1);
+
+    await expect(page.getByText("Question 3 of 3")).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole("button", { name: "Next question" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Submission confirmed" })).toBeVisible({ timeout: 25000 });
+    expect(sql(`select status from assessment.test_attempts where id='${attempt}'`)).toBe("submitted");
+
+    const results = await api<Array<{ attemptId: string; flags: { decoy: number } }>>(admin, `admin/tests/${assessment.id}/results`);
+    expect(results.find((row) => row.attemptId === attempt)?.flags.decoy).toBe(1);
+    const report = await admin.request.get(`/api/v1/admin/tests/${assessment.id}/export?format=csv`);
+    expect(await report.text()).toContain("Decoy answers");
+  } finally { await context.close(); }
 });
 
 test.describe("live cameras", () => {

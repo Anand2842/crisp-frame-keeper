@@ -41,13 +41,17 @@ begin
       question || jsonb_build_object('id', qq.id, 'options', case when t.configuration->>'randomization'='questions_options'
         then (select coalesce(jsonb_agg(o order by random()),'[]') from jsonb_array_elements(question->'options') o)
         else question->'options' end)
+      -- Anti-scan: a random wrong option shown in faint decoy text; answers that follow it are flagged.
+      || case when t.configuration->>'scanShield'='true' then coalesce((select jsonb_build_object('decoy', o->>'id')
+        from jsonb_array_elements(question->'options') o where not coalesce((o->>'correct')::boolean,false)
+        order by random() limit 1), '{}'::jsonb) else '{}'::jsonb end
       order by case when t.configuration->>'randomization' <> 'fixed' then random() else position end, qq.id)
       into ordered from assessment.questions qq where qq.test_id=t.id;
     if ordered is null then return '{"error":"UNAVAILABLE"}'; end if;
     insert into assessment.test_attempts(id,test_id,candidate_id,invitation_id,started_at,expires_at,configuration_snapshot,
-      question_order,session_id,current_question,last_activity)
+      question_order,session_id,current_question,last_activity,question_started_at)
       values(coalesce(reserved_id,gen_random_uuid()),t.id,actor,i.id,now_at, least(now_at + make_interval(secs => (t.configuration->>'durationSeconds')::int),
-        (t.configuration->>'endsAt')::timestamptz),t.configuration,ordered,device,(ordered->0->>'id')::uuid,now_at)
+        (t.configuration->>'endsAt')::timestamptz),t.configuration,ordered,device,(ordered->0->>'id')::uuid,now_at,now_at)
       returning * into a;
     update assessment.test_invitations set status='started' where id=i.id;
     perform assessment.log_activity(a,'attempt.started');
@@ -57,6 +61,7 @@ begin
   if not found then return '{"error":"NOT_FOUND"}'; end if;
   now_at := clock_timestamp();
   if a.status='in_progress' and a.expires_at <= now_at then a := assessment.finalize(a,now_at); end if;
+  a := assessment.pace(a,now_at);
   if action='result' then
     select * into p from assessment.result_publications where test_id=a.test_id and published_at is not null;
     if not found or a.result is null then return '{"error":"NOT_FOUND"}'; end if;
@@ -69,10 +74,17 @@ begin
     if action='questions' then
       if a.status<>'in_progress' then return '{"error":"CLOSED"}'; end if;
       if not assessment.camera_allowed(a,now_at) then return '{"error":"CAMERA_REQUIRED"}'; end if;
+      -- Timed questions: only the current question leaves the server.
+      if coalesce((a.configuration_snapshot->>'questionSeconds')::int,0) > 0 then
+        return assessment.safe_questions((select coalesce(jsonb_agg(el),'[]') from jsonb_array_elements(a.question_order) el
+          where el->>'id'=a.current_question::text));
+      end if;
       return assessment.safe_questions(a.question_order);
     end if;
     return jsonb_build_object('id',a.id,'testId',a.test_id,'status',a.status,'startedAt',a.started_at,
       'expiresAt',a.expires_at,'submittedAt',a.submitted_at,'serverTime',now_at,'test',a.configuration_snapshot,
+      'questionStartedAt',coalesce(a.question_started_at,a.started_at),
+      'questionIndex',(select n-1 from jsonb_array_elements(a.question_order) with ordinality q(el,n) where el->>'id'=a.current_question::text),
       'currentQuestion',a.current_question,'answers',coalesce((select jsonb_object_agg(x.question_id,
         jsonb_build_object('value',x.answer,'version',x.version)) from assessment.candidate_answers x where x.attempt_id=a.id),'{}'));
   end if;
@@ -84,7 +96,7 @@ begin
     return jsonb_build_object('id',a.id,'status',a.status,'submittedAt',a.submitted_at);
   end if;
   if a.status <> 'in_progress' then return '{"error":"CLOSED"}'; end if;
-  if (action='answer' or payload->>'type'='question.viewed') and not assessment.camera_allowed(a,now_at)
+  if (action='answer' or payload->>'type' in ('question.viewed','question.advance')) and not assessment.camera_allowed(a,now_at)
     then return '{"error":"CAMERA_REQUIRED"}'; end if;
   requested_question := (payload->>'questionId')::uuid;
   if requested_question is not null then
@@ -94,10 +106,27 @@ begin
   if not a.connected then perform assessment.log_activity(a,'attempt.reconnected'); end if;
   if action='activity' then
     evt := payload->>'type';
-    if evt in ('integrity.hidden','integrity.fullscreen_exit','integrity.copy') then
+    if evt in ('integrity.hidden','integrity.fullscreen_exit','integrity.copy','integrity.blur') then
       if (a.configuration_snapshot->>'requireCamera') is distinct from 'true' then return '{"error":"INVALID"}'; end if;
-    elsif evt not in ('question.viewed','attempt.heartbeat','browser.visibility') or evt is null then return '{"error":"INVALID"}'; end if;
-    if evt in ('question.viewed','integrity.copy') and requested_question is null then return '{"error":"INVALID"}'; end if;
+    elsif evt not in ('question.viewed','question.advance','attempt.heartbeat','browser.visibility') or evt is null then return '{"error":"INVALID"}'; end if;
+    if evt in ('question.viewed','question.advance','integrity.copy') and requested_question is null then return '{"error":"INVALID"}'; end if;
+    if coalesce((a.configuration_snapshot->>'questionSeconds')::int,0) > 0 then
+      -- Timed questions: candidates can only view the current question and only move forward.
+      if evt='question.viewed' and requested_question is distinct from a.current_question then return '{"error":"QUESTION_CLOSED"}'; end if;
+      if evt='question.advance' then
+        if requested_question = a.current_question then
+          select (el->>'id')::uuid into reserved_id from jsonb_array_elements(a.question_order) with ordinality q(el,n)
+            where n = (select n2+1 from jsonb_array_elements(a.question_order) with ordinality q2(el2,n2) where el2->>'id'=a.current_question::text);
+          if reserved_id is null then return '{"error":"INVALID"}'; end if;
+          update assessment.test_attempts set current_question=reserved_id, question_started_at=now_at, last_activity=now_at, connected=true
+            where id=a.id returning * into a;
+          perform assessment.log_activity(a,'question.viewed',reserved_id);
+        end if;
+        return jsonb_build_object('serverTime',now_at,'currentQuestion',a.current_question,
+          'questionStartedAt',coalesce(a.question_started_at,a.started_at),
+          'questionIndex',(select n-1 from jsonb_array_elements(a.question_order) with ordinality q(el,n) where el->>'id'=a.current_question::text));
+      end if;
+    elsif evt='question.advance' then return '{"error":"INVALID"}'; end if;
     update assessment.test_attempts set last_activity=now_at, connected=true,
       current_question=case when evt='question.viewed' then requested_question else current_question end where id=a.id;
     if evt <> 'attempt.heartbeat' and (evt not like 'integrity.%' or not exists(
@@ -107,6 +136,8 @@ begin
     return jsonb_build_object('serverTime',now_at);
   end if;
   if action <> 'answer' or q is null then return '{"error":"INVALID"}'; end if;
+  if coalesce((a.configuration_snapshot->>'questionSeconds')::int,0) > 0 and requested_question is distinct from a.current_question
+    then return '{"error":"QUESTION_CLOSED"}'; end if;
   incoming := payload->'value';
   version_number := (payload->>'version')::int;
   if incoming is null or version_number is null or version_number < 1 then return '{"error":"INVALID"}'; end if;

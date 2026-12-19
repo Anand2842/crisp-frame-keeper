@@ -56,3 +56,16 @@ test("the selected timezone determines the release instant", async () => {
   expect(zonedTimestamp("2026-12-18T10:00", "Asia/Kolkata")).toBe("2026-12-18T04:30:00.000Z");
   expect(() => zonedTimestamp("2026-11-01T01:30", "America/New_York")).toThrow();
 });
+
+test("timed questions force one-at-a-time display and must fit within the duration", () => {
+  const base = {
+    title: "Timed", description: "", questionCount: 30, durationSeconds: 1920, passingMarks: 0, negativeMarking: false,
+    mode: "all", randomization: "fixed", startsAt: "2027-01-01T04:30:00.000Z", endsAt: "2027-01-02T04:30:00.000Z",
+    resultAt: null, timezone: "Asia/Kolkata", simultaneous: true, notify: false, review: false,
+  };
+  const timed = configuration.parse({ ...base, questionSeconds: 60, scanShield: true });
+  expect(timed).toMatchObject({ mode: "one", questionSeconds: 60, scanShield: true });
+  expect(configuration.parse(base)).toMatchObject({ mode: "all", questionSeconds: 0, scanShield: false });
+  expect(configuration.safeParse({ ...base, questionSeconds: 63 }).success).toBe(false);
+  expect(configuration.safeParse({ ...base, questionSeconds: 5 }).success).toBe(false);
+});

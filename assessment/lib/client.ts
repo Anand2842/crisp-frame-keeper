@@ -11,6 +11,7 @@ export class RequestError extends Error {
       CONFLICT: "This action conflicts with the record’s current status.", INVALID_ROWS: "The file contains invalid rows.",
       CAMERA_UNAVAILABLE: "Live cameras are available while this assessment is open and camera viewing is enabled.",
       CAMERA_REQUIRED: "Reconnect your camera to continue. Your timer keeps running.",
+      QUESTION_CLOSED: "The time for that question has ended.",
     } as Record<string, string>)[code] ?? "The request could not be completed. Try again.");
   }
 }

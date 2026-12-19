@@ -24,7 +24,7 @@ function defaultTest(): TestConfiguration {
   return { title: "", description: "", questionCount: 40, durationSeconds: 1800, passingMarks: 20,
     negativeMarking: false, mode: "one", randomization: "fixed", startsAt: start.toISOString(), endsAt: end.toISOString(),
     resultAt: new Date(end.valueOf() + 86_400_000).toISOString(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    simultaneous: true, notify: true, review: false, cameraMonitoring: false, requireCamera: false };
+    simultaneous: true, notify: true, review: false, cameraMonitoring: false, requireCamera: false, questionSeconds: 0, scanShield: false };
 }
 
 export function TestForm({ test, onSaved, onCancel }: { test?: TestRecord; onSaved: (id: string) => void; onCancel: () => void }) {
@@ -33,6 +33,8 @@ export function TestForm({ test, onSaved, onCancel }: { test?: TestRecord; onSav
   const [cameraMonitoring, setCameraMonitoring] = useState(Boolean(config.cameraMonitoring));
   const [mode, setMode] = useState(config.mode);
   const [randomization, setRandomization] = useState(config.randomization);
+  const [questionSeconds, setQuestionSeconds] = useState(config.questionSeconds ?? 0);
+  const timed = questionSeconds > 0;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -50,6 +52,7 @@ export function TestForm({ test, onSaved, onCancel }: { test?: TestRecord; onSav
         startsAt: new Date(field("startsAt")).toISOString(), endsAt: new Date(field("endsAt")).toISOString(),
         resultAt: field("resultAt") ? zonedTimestamp(field("resultAt"), field("timezone")) : null, timezone: field("timezone"),
         simultaneous: checked("simultaneous"), notify: checked("notify"), review: checked("review"), cameraMonitoring, requireCamera,
+        questionSeconds, scanShield: checked("scanShield"),
       };
       const result = test
         ? await send<{ id: string }>("admin/tests/" + test.id, { configuration, revision: test.revision }, "PATCH")
@@ -66,7 +69,9 @@ export function TestForm({ test, onSaved, onCancel }: { test?: TestRecord; onSav
       <label>Question count<input type="number" name="questionCount" defaultValue={config.questionCount} required min={1} max={200} /></label>
       <label>Duration (minutes)<input type="number" name="duration" defaultValue={config.durationSeconds / 60} required min={1} max={480} /></label>
       <label>Passing marks<input type="number" name="passingMarks" defaultValue={config.passingMarks} required min={0} step="any" /></label>
-      <label>Question display<select name="mode" value={requireCamera ? "one" : mode} disabled={requireCamera}
+      <label>Seconds per question (0 = off)<input type="number" name="questionSeconds" value={questionSeconds} min={0} max={600}
+        onChange={(event) => setQuestionSeconds(Math.max(0, Math.trunc(Number(event.target.value) || 0)))} /></label>
+      <label>Question display<select name="mode" value={requireCamera || timed ? "one" : mode} disabled={requireCamera || timed}
         onChange={(event) => setMode(event.target.value as typeof mode)}><option value="one">One by one</option><option value="all">All at once</option></select></label>
       <label>Question order<select name="randomization" value={requireCamera ? "questions_options" : randomization} disabled={requireCamera}
         onChange={(event) => setRandomization(event.target.value as typeof randomization)}>
@@ -86,8 +91,11 @@ export function TestForm({ test, onSaved, onCancel }: { test?: TestRecord; onSav
       <label className="check"><input type="checkbox" name="simultaneous" defaultChecked={config.simultaneous} /> Release together after closing</label>
       <label className="check"><input type="checkbox" name="notify" defaultChecked={config.notify} /> Email results notification</label>
       <label className="check"><input type="checkbox" name="review" defaultChecked={config.review} /> Allow detailed answer review</label>
+      <label className="check"><input type="checkbox" name="scanShield" defaultChecked={config.scanShield} /> Anti-scan protection</label>
     </div>
     {requireCamera && <p className="small muted">Required camera uses one question at a time and shuffles questions and choices. Approve individual camera accommodations in Live monitoring.</p>}
+    {timed && <p className="small muted">Timed questions show one question at a time. When a question’s time ends the next one appears, and candidates cannot go back.</p>}
+    <p className="small muted">Anti-scan protection adds faint decoy text, including a wrong “answer key”, behind each question. It is meant to mislead AI reading a photo of the screen. Answers that match the decoy are counted in Results.</p>
     {error && <p className="alert" role="alert">{error}</p>}
     <div className="row"><button disabled={busy}>{busy ? "Saving…" : "Save settings"}</button><button type="button" className="secondary" onClick={onCancel}>Cancel</button></div>
   </form>;

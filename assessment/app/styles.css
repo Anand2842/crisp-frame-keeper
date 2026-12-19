@@ -83,7 +83,23 @@ main.exam-layout { max-width: 1160px; display: grid; grid-template-columns: minm
 .exam-header, .exam-footer { grid-column: 1 / -1; }
 .exam-clock { display: grid; justify-items: end; gap: .15rem; }
 .exam-clock strong { font-family: ui-monospace, monospace; font-size: 2rem; line-height: 1.2; }
-.exam-question { scroll-margin-top: 1rem; }
+.exam-question { scroll-margin-top: 1rem; position: relative; }
+.exam-clock.urgent strong { color: var(--danger); }
+/* Exam protection: no text selection or long-press callout on questions. */
+.protected, .protected * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.exam-question.protected > :not(.scan-shield):not(.exam-cover) { position: relative; z-index: 1; }
+/* Anti-scan decoy text: faint enough to read past, present in photos of the screen. */
+.scan-shield { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; padding: .35rem .6rem;
+  color: rgb(24 38 54 / .058); font: 600 12px/1.6 system-ui, sans-serif;
+  background-image: repeating-linear-gradient(0deg, rgb(24 38 54 / .025) 0 1px, transparent 1px 3px); }
+.scan-shield p { margin: 0; white-space: nowrap; }
+/* Shown over the question while the exam window is not in focus. */
+.exam-cover { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 1.5rem; text-align: center;
+  background: var(--surface); border-radius: inherit; font-weight: 600; pointer-events: none; }
+@media print {
+  main.exam-layout, .camera-strip { display: none !important; }
+  body:has(main.exam-layout)::before { content: "Printing is disabled during the assessment."; }
+}
 .question-image { max-width: 100%; max-height: 380px; object-fit: contain; object-position: left; }
 .camera-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%, 220px),1fr)); align-items: start; }
 .camera-video, .camera-placeholder { width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; background: var(--navy); }

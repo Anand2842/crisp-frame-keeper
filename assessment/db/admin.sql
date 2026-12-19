@@ -246,6 +246,15 @@ begin
         when a1.integrity_reviewed_at is not null then 'reviewed'
         when exists(select 1 from assessment.candidate_activity where attempt_id=a1.id and event_type like 'integrity.%')
           then 'review' else 'clear' end end,
+      'flags',case when action='results' and a1.id is not null then (select jsonb_build_object(
+          'away',count(*) filter (where event_type in ('integrity.hidden','integrity.blur')
+            or event_type='browser.visibility' and metadata->>'hidden'='true'),
+          'fullscreen',count(*) filter (where event_type='integrity.fullscreen_exit'),
+          'copy',count(*) filter (where event_type='integrity.copy'),
+          'camera',count(*) filter (where event_type='integrity.camera_lost'),
+          'decoy',(select count(*) from assessment.candidate_answers x join jsonb_array_elements(a1.question_order) el
+            on el->>'id'=x.question_id::text where x.attempt_id=a1.id and el ? 'decoy' and x.answer @> jsonb_build_array(el->>'decoy')))
+        from assessment.candidate_activity where attempt_id=a1.id) end,
       'result',case when action='results' then a1.result when action='live' and r.published_at is not null then a1.result-'review' end,
       'delivery',j.last_error
       ) order by i1.full_name,i1.id),'[]')

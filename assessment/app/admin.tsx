@@ -15,6 +15,7 @@ export type LiveRow = {
   currentQuestion: number | null; progress: number; total: number; title: string; serverTime: string; delivery: string | null;
   camera: "waiting" | "live" | "lost" | "accommodated" | "ended" | null;
   integrity: "reviewed" | "review" | "clear" | null;
+  flags?: null | { away: number; fullscreen: number; copy: number; camera: number; decoy: number };
   result: null | {
     total: number; score: number; percentage: number; correct: number; incorrect: number; unanswered: number; passed: boolean;
     review?: Array<{ id: string; correct: boolean | null }>;
