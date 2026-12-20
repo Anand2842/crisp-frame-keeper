@@ -28,8 +28,8 @@ export default function Guide() {
         <h2 id="when">When and how long</h2>
         <div className="grid guide-facts">{facts.map(([label, value]) =>
           <div key={label} className="metric"><span className="muted small">{label}</span><strong className="guide-fact">{value}</strong></div>)}</div>
-        <p>Each candidate gets 30 minutes from the moment they start, but the exam closes for everyone at <strong>1:15 PM IST</strong>.
-          Start by 12:45 PM to have the full time. There is no negative marking.</p>
+        <p>Each candidate gets 30 minutes from the moment they start, but the exam closes for everyone at <strong>{exam.closes}</strong>.
+          Start by {exam.startBy} to have the full time. There is no negative marking.</p>
       </section>
 
       <section className="card stack" aria-labelledby="need">
@@ -45,8 +45,7 @@ export default function Guide() {
       <section className="card stack" aria-labelledby="join">
         <h2 id="join">Joining the exam</h2>
         <ol className="list">
-          <li>Around 12:15 PM, open the sign-in link in your invitation email on your laptop. The link works once.
-            If it has expired, ask the AIASA coordinator to resend your invitation.</li>
+          <li>At {exam.opens}, open the sign-in link in your invitation email on your laptop. The link is yours alone: do not share it.</li>
           <li>Open <strong>AIASA Core Member Assessment</strong> and select <strong>View instructions</strong>.</li>
           <li>Select <strong>Share camera</strong>, allow camera access in your browser, and wait for <strong>Camera verified</strong>.</li>
           <li>Tick the declaration and select <strong>Start assessment</strong>. The exam opens in fullscreen.</li>
@@ -60,7 +59,9 @@ export default function Guide() {
           <li><strong>You cannot go back</strong> to a question after moving on. Select your answer before its timer ends, or choose <strong>Next question</strong> when you are ready.</li>
           <li>Answers save automatically. After the last question, the exam is submitted for you. You can also submit earlier.</li>
           <li>Keep your camera on. If it disconnects, the questions lock until it reconnects, and the timer keeps running.</li>
-          <li>If your browser closes or you lose connection, sign in again in the same browser and select <strong>Resume assessment</strong>. The timer does not stop.</li>
+          <li>If you are signed out, your browser closes or you lose connection, open the same invitation link again before {exam.closes} and select <strong>Resume assessment</strong>.
+            Your saved answers stay and the timer does not stop. Opening the link in another browser continues the exam there and signs the old browser out.</li>
+          <li>Once you submit, the exam is closed. The link will not let you take it again.</li>
           <li>The faint background text on each question is random security noise. It is not a hint or an answer key. Ignore it.</li>
         </ul>
       </section>

@@ -93,17 +93,20 @@ export function Results({ test, refresh }: { test: TestDetail; refresh: () => Pr
       {error && <p role="alert" className="alert">{error}</p>}
       {notice && <p role="status" className="good">{notice}</p>}
     </section>
-    <section className="card stack">
-      <div className="row between"><h2>Candidate results</h2><div className="row">
+    <section className="card stack print-results">
+      <div className="print-only"><h1>{test.configuration.title}: results</h1>
+        <p className="small">All India Agricultural Students Association · {completed.length} of {rows.length} candidates completed · Printed {new Date().toLocaleString("en-IN")}</p></div>
+      <div className="row between no-print"><h2>Candidate results</h2><div className="row">
+        <button type="button" className="secondary" onClick={() => window.print()}>Save as PDF</button>
         <a className="button secondary" href={"/api/v1/" + base + "/export?format=csv"}>Download CSV</a>
         <a className="button secondary" href={"/api/v1/" + base + "/export?format=xlsx"}>Download Excel</a></div></div>
-      <div className="table-wrap"><table><thead><tr><th>Candidate</th><th>Employee ID</th><th>Department</th><th>Score</th><th>Percentage</th><th>Outcome</th><th>Integrity flags</th></tr></thead>
+      <div className="table-wrap"><table><thead><tr><th>Candidate</th><th>Employee ID</th><th>Department</th><th>Score</th><th>Percentage</th><th>Outcome</th><th className="no-print">Integrity flags</th></tr></thead>
         <tbody>{rows.map((row) => <tr key={row.id}><td>{row.name}</td><td>{row.employeeId ?? "—"}</td><td>{row.department ?? "—"}</td>
           <td>{row.result ? `${row.result.score} / ${row.result.total}` : "—"}</td><td>{row.result ? row.result.percentage + "%" : "—"}</td>
           <td>{row.result ? row.result.passed ? "Passed" : "Failed" : row.attemptStatus ?? row.status}</td>
-          <td>{flagSummary(row.flags)}</td></tr>)}</tbody></table></div>
-      <p className="small muted">Integrity flags count times the candidate left the exam window, exited fullscreen, tried to copy, lost the camera, and chose the decoy answer shown only in anti-scan text. Several decoy answers suggest a photo of the screen was read by AI.</p>
-      {!rows.length && <p className="muted">No candidates are assigned.</p>}
+          <td className="no-print">{flagSummary(row.flags)}</td></tr>)}</tbody></table></div>
+      <p className="small muted no-print">Integrity flags count times the candidate left the exam window, exited fullscreen, tried to copy, lost the camera, and chose the decoy answer shown only in anti-scan text. Several decoy answers suggest a photo of the screen was read by AI.</p>
+      {!rows.length && <p className="muted no-print">No candidates are assigned.</p>}
     </section>
     {completed.length > 0 && <div className="grid">
       <section className="card stack"><h2>Department performance</h2>

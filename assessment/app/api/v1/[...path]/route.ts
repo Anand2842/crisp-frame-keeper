@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { answer, activity, configuration, email, invite, question, release, uuid } from "../../../../lib/validation";
-import { ApiError, passwordSignIn, rpc, service, session, setting, signOut, verify } from "../../../../lib/supabase";
+import { ApiError, linkSignIn, passwordSignIn, rpc, service, session, setting, signOut, verify } from "../../../../lib/supabase";
 import { demoCandidateOrigin, demoEmails, demoRole } from "../../../../lib/demo";
 import { cameraAccess, requiredCamera } from "../../../../lib/camera";
 import { exportRows, importRows } from "../../../../lib/spreadsheets";
@@ -139,8 +139,9 @@ async function handle(request: Request, { params }: Params): Promise<Response> {
         return new Response(null, { status: 303, headers: { ...headers, Location: "/confirm" } });
       }
       if (endpoint === "callback" && method === "POST") {
-        const { token } = z.object({ token: z.string().min(16).max(512).regex(/^[a-zA-Z0-9_-]+$/) }).parse(await body(request));
-        return json(await verify(token));
+        const input = z.union([z.object({ key: z.string().min(16).max(600).regex(/^[a-zA-Z0-9_.-]+$/) }),
+          z.object({ token: z.string().min(16).max(512).regex(/^[a-zA-Z0-9_-]+$/) })]).parse(await body(request));
+        return json("key" in input ? await linkSignIn(input.key) : await verify(input.token));
       }
       if (endpoint === "session" && method === "GET") return json((await session()).profile);
       if (endpoint === "session" && method === "POST") return json((await session(true)).profile);

@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 
 export type Profile = {
   id: string; role: "admin" | "candidate"; full_name: string; email: string;
@@ -119,13 +119,48 @@ export async function verify(token: string) {
   return establish(await auth<AuthTokens & { user: AuthUser }>("verify", { token_hash: token, type: "email" }));
 }
 
+// A candidate's invitation link carries a key signed for their email, so the same link works every time.
+// The server's attempt rules still apply: the deadline never moves, and a submitted exam stays closed.
+function sign(purpose: string, email: string) {
+  return createHmac("sha256", Buffer.from(setting("EMAIL_JOB_KEY"), "base64")).update(purpose + ":" + email).digest();
+}
+export function invitationKey(email: string) {
+  const address = email.toLowerCase();
+  return Buffer.from(address).toString("base64url") + "." + sign("invitation", address).toString("base64url");
+}
+export async function linkSignIn(key: string) {
+  const [encoded, signature] = key.split(".");
+  const email = Buffer.from(encoded ?? "", "base64url").toString("utf8");
+  const expected = sign("invitation", email);
+  const given = Buffer.from(signature ?? "", "base64url");
+  if (!email.includes("@") || given.length !== expected.length || !timingSafeEqual(given, expected))
+    throw new ApiError("AUTH_INVALID", 401);
+  const link = await service<{ hashed_token?: string; properties?: { hashed_token?: string } }>(
+    "/auth/v1/admin/generate_link", { type: "magiclink", email });
+  const token = link.hashed_token ?? link.properties?.hashed_token;
+  if (!token) throw new ApiError("AUTH_INVALID", 401);
+  const tokens = await auth<AuthTokens & { user: AuthUser }>("verify", { token_hash: token, type: "email" });
+  // Every browser opening this link shares one device identity, so the exam continues on the newest browser.
+  const hex = sign("device", email).toString("hex");
+  const device = [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20, 32)].join("-");
+  const profile = await establish(tokens, false, device);
+  if (profile.role !== "candidate") {
+    await auth("logout?scope=local", {}, tokens.access_token).catch(() => undefined);
+    await signOut();
+    throw new ApiError("AUTH_INVALID", 401);
+  }
+  // End this candidate's other sessions so the browser used before is signed out.
+  await auth("logout?scope=others", {}, tokens.access_token).catch(() => undefined);
+  return profile;
+}
+
 // Email and password sign-in is for administrators only; candidates sign in with their invitation link.
 export async function passwordSignIn(email: string, password: string) {
   const tokens = await auth<AuthTokens & { user: AuthUser }>("token?grant_type=password", { email, password });
   return establish(tokens, true);
 }
 
-async function establish(tokens: AuthTokens & { user: AuthUser }, adminOnly = false) {
+async function establish(tokens: AuthTokens & { user: AuthUser }, adminOnly = false, device?: string) {
   const user = tokens.user;
   if (!user?.email || !user.email_confirmed_at) throw new ApiError("AUTH_INVALID", 401);
   const profile = await rpc<Profile | null>("identity", { actor: user.id, verified_email: user.email.toLowerCase() });
@@ -135,7 +170,8 @@ async function establish(tokens: AuthTokens & { user: AuthUser }, adminOnly = fa
   }
   await rpc("record_login", { actor: user.id });
   const jar = await cookies();
-  if (!jar.get(names.device)) jar.set(names.device, randomUUID(), { ...cookieOptions(), maxAge: 60 * 60 * 24 * 7 });
+  if (device || !jar.get(names.device))
+    jar.set(names.device, device ?? randomUUID(), { ...cookieOptions(), maxAge: 60 * 60 * 24 * 7 });
   await setTokens(tokens);
   return profile;
 }

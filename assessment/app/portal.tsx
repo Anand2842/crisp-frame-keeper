@@ -75,7 +75,7 @@ export function Portal({ demo }: { demo: DemoRole | null }) {
           <li>Find the email from <strong>assessments@meetpass.live</strong>. Check spam if needed.</li>
           <li>On exam day, open its <strong>Sign in to the assessment</strong> button on your laptop.</li>
         </ol>
-        <p className="small muted">Link expired or missing? Ask the AIASA coordinator to resend your invitation.</p>
+        <p className="small muted">Link missing? Ask the AIASA coordinator to resend your invitation.</p>
         {demo && profile === null && <div className="stack compact demo-entry">
           <button type="button" onClick={openDemo} disabled={busy}>
             {busy ? "Opening demo…" : demo === "admin" ? "Open admin demo" : "Open candidate demo"}
