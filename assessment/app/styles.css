@@ -186,12 +186,14 @@ dialog::backdrop { background: #14283b70; }
 @media print {
   @page { margin: 14mm; }
   body *:not(:has(.print-results)):not(.print-results):not(.print-results *) { display: none !important; }
-  body, body *:has(.print-results) { margin: 0 !important; padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; }
+  body, body *:has(.print-results) { display: block !important; width: auto !important; max-width: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; }
   .print-results { border: 0; box-shadow: none; padding: 0; }
   .print-results .print-only { display: block; }
   .print-results .print-only h1 { margin: 0 0 4px; font-size: 18px; }
   .print-results .no-print { display: none; }
   .print-results .table-wrap { overflow: visible; }
   .print-results table { width: 100%; font-size: 11px; }
+  .print-results th, .print-results td { padding: 4px 6px; }
+  .print-results td:nth-child(4) { white-space: nowrap; }
   .print-results tr { break-inside: avoid; }
 }

@@ -205,6 +205,23 @@ function Invitations({ testId, readOnly }: { testId: string; readOnly?: boolean 
     } catch (failure) { setError(message(failure)); }
     finally { setBusy(false); }
   }
+  // Skip people who started or finished, and those whose first invitation is still waiting to go out.
+  const emailable = rows.filter((row) => !["started", "completed", "expired", "revoked"].includes(row.status)
+    && !(row.status === "pending" && !row.delivery));
+  async function emailAll() {
+    setError(""); setNotice(""); setBusy(true);
+    let queued = 0;
+    const failed: string[] = [];
+    for (const row of emailable) {
+      try { await send("admin/invitations/" + row.id + "/resend"); queued++; }
+      catch { failed.push(row.email); }
+      setNotice(`Queuing emails: ${queued + failed.length} of ${emailable.length}. Keep this page open.`);
+    }
+    setNotice(`${queued} emails queued. They go out over the next few minutes.`);
+    await reload();
+    if (failed.length) setError(`Could not queue ${failed.length}: ${failed.join(", ")}`);
+    setBusy(false);
+  }
   const filtered = rows.filter((row) => [row.name, row.email, row.employeeId, row.department].join(" ").toLowerCase().includes(search.toLowerCase()));
   return <>
     {!readOnly && <>
@@ -228,6 +245,9 @@ function Invitations({ testId, readOnly }: { testId: string; readOnly?: boolean 
     {error && <p className="alert" role="alert">{error}</p>}
     <section className="card stack">
       <div className="row between"><h2>{readOnly ? "Assigned candidates" : "Invitation history"}</h2>
+        {!readOnly && <button disabled={busy || !emailable.length} onClick={() => {
+          if (window.confirm(`Email the sign-in link to ${emailable.length} candidates now?`)) void emailAll();
+        }}>Email link to all ({emailable.length})</button>}
         <label>Search<input value={search} onChange={(event) => setSearch(event.target.value)} /></label></div>
       <div className="table-wrap"><table><thead><tr><th>Candidate</th><th>Employee ID</th><th>Department</th><th>Status</th>
         {!readOnly && <><th>Delivery</th><th>Actions</th></>}</tr></thead>
