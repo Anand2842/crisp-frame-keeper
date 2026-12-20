@@ -110,9 +110,29 @@ main.candidate-wrap { max-width: 850px; }
 main.exam-layout { max-width: 1160px; display: grid; grid-template-columns: minmax(0,1fr) 260px; gap: 1rem; align-items: start; }
 .exam-header, .exam-footer { grid-column: 1 / -1; }
 .exam-clock { display: grid; justify-items: end; gap: .15rem; }
-.exam-clock strong { font-family: ui-monospace, monospace; font-size: 2rem; line-height: 1.2; }
+.exam-clock strong { font-family: ui-monospace, monospace; font-size: 1.6rem; line-height: 1.2; }
 .exam-question { scroll-margin-top: 1rem; position: relative; }
 .exam-clock.urgent strong { color: var(--danger); }
+/* Focused exam: one column with the question at the centre of the screen. */
+main.exam-layout.focused { grid-template-columns: minmax(0,1fr); max-width: 960px; }
+.exam-header { position: sticky; top: 0; z-index: 10; padding: .75rem 1.1rem; box-shadow: 0 3px 12px rgb(42 26 28 / .06); }
+.exam-header h1 { font-size: 1.15rem; letter-spacing: -.01em; }
+.exam-progress { width: min(320px, 100%); height: .45rem; accent-color: var(--accent); }
+.exam-question { padding: 1.5rem 1.6rem; }
+.exam-question h2 { font-size: clamp(1.2rem, 2vw, 1.55rem); line-height: 1.45; letter-spacing: -.01em; }
+.exam-question .choice { padding: .95rem 1rem; font-size: 1.02rem; background: var(--surface); }
+/* During the exam the camera is a slim one-line bar above the exam, so it never covers the question. */
+.camera-strip.in-exam { margin-top: .75rem; }
+body:has(main.exam-layout.focused) .camera-strip.in-exam { max-width: 960px; }
+.in-exam .camera-check { padding: .45rem .75rem; gap: .75rem; flex-wrap: nowrap; justify-content: flex-start; }
+.in-exam .camera-check > .stack { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
+.in-exam .camera-check h2 { font-size: .9rem; }
+.in-exam .camera-check p[role=status] { padding: .2rem .55rem; font-size: .8rem; }
+.in-exam .camera-check button { min-height: 2rem; padding: .3rem .7rem; font-size: .8rem; }
+.in-exam .camera-check .camera-video { width: 88px; order: -1; }
+.in-exam .camera-check p.muted.small { display: none; }
+/* Diagonal "AIASA ELECTION" watermark tiled over the exam: faint, never blocks clicks. */
+.exam-watermark-layer { position: fixed; inset: 0; z-index: 40; pointer-events: none; opacity: .075; background-repeat: repeat; }
 /* Exam protection: no text selection or long-press callout on questions. */
 .protected, .protected * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .exam-question.protected > :not(.scan-shield):not(.exam-cover) { position: relative; z-index: 1; }
@@ -125,7 +145,7 @@ main.exam-layout { max-width: 1160px; display: grid; grid-template-columns: minm
 .exam-cover { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 1.5rem; text-align: center;
   background: var(--surface); border-radius: inherit; font-weight: 600; pointer-events: none; }
 @media print {
-  main.exam-layout, .camera-strip { display: none !important; }
+  main.exam-layout, .camera-strip, .exam-watermark-layer { display: none !important; }
   body:has(main.exam-layout)::before { content: "Printing is disabled during the assessment."; }
 }
 .question-image { max-width: 100%; max-height: 380px; object-fit: contain; object-position: left; }
@@ -141,7 +161,7 @@ main.exam-layout { max-width: 1160px; display: grid; grid-template-columns: minm
 .number { width: 2rem; padding: 0; min-height: 2rem; background: var(--surface); color: var(--ink); border-color: var(--line); }
 .number.answered { background: var(--accent-soft); color: var(--accent-ink); }
 .number[aria-current=step] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.exam-footer { position: sticky; bottom: 0; box-shadow: 0 -3px 12px #14283b12; }
+.exam-footer { position: sticky; bottom: 0; z-index: 10; box-shadow: 0 -3px 12px #14283b12; }
 dialog { width: min(440px,calc(100vw - 2.5rem)); color: var(--ink); }
 dialog:not([open]) { display: none; }
 dialog::backdrop { background: #14283b70; }

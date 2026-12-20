@@ -11,4 +11,6 @@ export const exam = {
   secondsPerQuestion: 55,
   minutes: 30,
   sender: "assessments@meetpass.live",
+  // Tiled faintly across the exam screen with the candidate's name, so photos of the screen are traceable.
+  watermark: "AIASA ELECTION 2027",
 };

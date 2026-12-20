@@ -6,6 +6,7 @@ import { dateTime, message, RequestError, request, send } from "../lib/client";
 import type { CameraStatus } from "../lib/camera";
 import type { Profile } from "../lib/supabase";
 import type { Answer, SafeQuestion, TestConfiguration } from "../lib/validation";
+import { exam } from "../lib/event";
 
 const ShareCamera = dynamic(() => import("./cameras").then((module) => module.ShareCamera), { ssr: false });
 
@@ -565,9 +566,13 @@ function Exam({ attempt, profile, questions: loaded, locked, loadError, onCamera
   const count = Object.values(savedOnly ? confirmed.current : values).filter((item) => answered(item.value)).length;
   const displayed = locked ? [] : attempt.test.mode === "all" ? questions : visible ? [visible] : [];
 
-  return <main className="wrap exam-layout">
+  const sidePanel = !timed || attempt.test.cameraMonitoring && !attempt.test.requireCamera;
+  return <main className={sidePanel ? "wrap exam-layout" : "wrap exam-layout focused"}>
+    <Watermark name={profile.full_name} />
     <section className="card exam-header row between">
-      <div className="stack compact"><p className="eyebrow">Assessment in progress</p><h1>{attempt.test.title}</h1><p className="muted">{profile.full_name}</p></div>
+      <div className="stack compact"><p className="eyebrow">Assessment in progress</p><h1>{attempt.test.title}</h1>
+        <p className="muted small">{profile.full_name}{timed && !savedOnly ? ` · Question ${pace.index + 1} of ${total}` : ""}</p>
+        {timed && !savedOnly && <progress className="exam-progress" value={pace.index + 1} max={total} aria-label="Question progress" />}</div>
       <div className="row">
         {timed && !savedOnly && <div className={questionLeft <= 10_000 ? "exam-clock urgent" : "exam-clock"}>
           <span className="muted small">This question</span>
@@ -599,7 +604,8 @@ function Exam({ attempt, profile, questions: loaded, locked, loadError, onCamera
           <h2>{q.text}</h2>
           {q.image && <img className="question-image" src={q.image} alt="Question illustration" />}
           {q.type === "number" ? <NumericAnswer key={q.id} value={value} save={(next) => choose(q.id, next)} /> : <div className="stack compact">
-            <p className="small muted">{q.type === "multiple" ? "Select all that apply." : "Select one answer."}</p>
+            <p className="small muted">{q.type === "multiple" ? "Select all that apply." : "Select one answer."}
+              {timed && (pace.index >= total - 1 ? " This is the last question." : " You cannot return to this question after moving on.")}</p>
             {q.options.map((option) => {
               const checked = Array.isArray(value) && value.includes(option.id);
               return <label className="choice" key={option.id}>
@@ -616,16 +622,12 @@ function Exam({ attempt, profile, questions: loaded, locked, loadError, onCamera
           {answered(value) && <div><button className="secondary" type="button" onClick={() => choose(q.id, null)}>Clear answer</button></div>}
         </fieldset>;
       })}
-      {timed && !savedOnly ? <div className="row between">
-        <p className="small muted">{pace.index >= total - 1 ? "This is the last question. Submit when you are ready."
-          : "You cannot return to a question after moving on."}</p>
-        {pace.index < total - 1 && <button className="secondary" disabled={busy || questionLeft <= 0} onClick={() => void advance()}>Next question</button>}
-      </div> : attempt.test.mode === "one" && !savedOnly && <div className="row between">
+      {!timed && attempt.test.mode === "one" && !savedOnly && <div className="row between">
         <button className="secondary" disabled={!index} onClick={() => go(index - 1)}>Previous</button>
         <button className="secondary" disabled={index === total - 1} onClick={() => go(index + 1)}>Next</button>
       </div>}
     </section>
-    <aside className="stack navigation-panel">
+    {sidePanel && <aside className="stack navigation-panel">
       <section className="card stack">
         <h2>Questions</h2>
         <progress value={count} max={total || 1} aria-label="Assessment progress" />
@@ -635,11 +637,15 @@ function Exam({ attempt, profile, questions: loaded, locked, loadError, onCamera
           className={answered(values[q.id]?.value) ? "number answered" : "number"} onClick={() => go(position)}>{position + 1}</button>)}</div>}
       </section>
       {attempt.test.cameraMonitoring && !attempt.test.requireCamera && <ShareCamera path={path + "/camera"} ended={timeLeft <= 0} />}
-    </aside>
+    </aside>}
     <footer className="card exam-footer row between">
       <p aria-live="polite" className="small">{savedOnly ? "Answer editing paused" : state}
         {!savedOnly && state === "Save failed" && <button className="text-button" onClick={() => flush()}>Retry</button>}</p>
-      <button disabled={busy || !connection || timeLeft <= 0} onClick={() => setConfirmation(true)}>Submit assessment</button>
+      <div className="row">
+        {timed && !savedOnly && pace.index < total - 1 &&
+          <button className="secondary" disabled={busy || questionLeft <= 0} onClick={() => void advance()}>Next question</button>}
+        <button disabled={busy || !connection || timeLeft <= 0} onClick={() => setConfirmation(true)}>Submit assessment</button>
+      </div>
     </footer>
     <dialog ref={dialog} onCancel={() => setConfirmation(false)} className="card stack" aria-labelledby="submit-title">
       <h2 id="submit-title">Submit assessment?</h2>
@@ -651,6 +657,16 @@ function Exam({ attempt, profile, questions: loaded, locked, loadError, onCamera
         <button className="secondary" onClick={() => setConfirmation(false)} disabled={busy}>Keep working</button></div>
     </dialog>
   </main>;
+}
+
+// Faint diagonal watermark tiled over the whole exam screen (like a photo proof), naming the candidate.
+function Watermark({ name }: { name: string }) {
+  const clean = (text: string) => text.replace(/[<>&"']/g, "").slice(0, 60);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="380" height="230"><g transform="rotate(-28 190 115)" fill="rgb(138,0,21)" font-family="Arial,sans-serif" text-anchor="middle">
+<text x="190" y="110" font-size="26" font-weight="700" letter-spacing="2">${clean(exam.watermark)}</text>
+<text x="190" y="138" font-size="13" font-weight="600" letter-spacing="1">CONFIDENTIAL · ${clean(name.toUpperCase())}</text></g></svg>`;
+  return <div className="exam-watermark-layer" aria-hidden="true"
+    style={{ backgroundImage: `url("data:image/svg+xml,${encodeURIComponent(svg)}")` }} />;
 }
 
 // Anti-scan layer: faint decoy text behind the question. People read past it; AI reading a photo of the screen

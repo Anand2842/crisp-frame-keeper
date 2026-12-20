@@ -258,7 +258,7 @@ test("timed questions move forward only, resist copying and scanning, and flag d
   const path = `candidate/attempts/${attempt}`;
   const card = page.locator("fieldset.exam-question");
   try {
-    await expect(page.getByText("Question 1 of 3")).toBeVisible();
+    await expect(card.locator("legend")).toHaveText("Question 1 of 3");
     await expect(page.getByLabel("Time left for this question")).toBeVisible();
     await expect(page.getByRole("button", { name: "Previous" })).toHaveCount(0);
     const served = await api<Array<{ id: string; decoy: string; options: Array<{ id: string; text: string }> }>>(page, path + "/questions");
@@ -281,7 +281,7 @@ test("timed questions move forward only, resist copying and scanning, and flag d
     await card.getByRole("radio", { name: decoy.text, exact: true }).check();
     await expect(page.getByText("Saved", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Next question" }).click();
-    await expect(page.getByText("Question 2 of 3")).toBeVisible();
+    await expect(card.locator("legend")).toHaveText("Question 2 of 3");
     const closed = await page.request.put(`/api/v1/${path}/answers/${first.id}`, {
       headers: { Origin: origin }, data: { value: [first.options[0].id], version: 2 },
     });
@@ -292,7 +292,7 @@ test("timed questions move forward only, resist copying and scanning, and flag d
     expect((await back.json()).error.code).toBe("QUESTION_CLOSED");
     expect(await api<unknown[]>(page, path + "/questions")).toHaveLength(1);
 
-    await expect(page.getByText("Question 3 of 3")).toBeVisible({ timeout: 20000 });
+    await expect(card.locator("legend")).toHaveText("Question 3 of 3", { timeout: 20000 });
     await expect(page.getByRole("button", { name: "Next question" })).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Submission confirmed" })).toBeVisible({ timeout: 25000 });
     expect(sql(`select status from assessment.test_attempts where id='${attempt}'`)).toBe("submitted");
