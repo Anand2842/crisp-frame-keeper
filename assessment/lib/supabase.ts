@@ -116,11 +116,23 @@ export async function session(allowRefresh = false, candidateOnly = false) {
 }
 
 export async function verify(token: string) {
-  const tokens = await auth<AuthTokens & { user: AuthUser }>("verify", { token_hash: token, type: "email" });
+  return establish(await auth<AuthTokens & { user: AuthUser }>("verify", { token_hash: token, type: "email" }));
+}
+
+// Email and password sign-in is for administrators only; candidates sign in with their invitation link.
+export async function passwordSignIn(email: string, password: string) {
+  const tokens = await auth<AuthTokens & { user: AuthUser }>("token?grant_type=password", { email, password });
+  return establish(tokens, true);
+}
+
+async function establish(tokens: AuthTokens & { user: AuthUser }, adminOnly = false) {
   const user = tokens.user;
   if (!user?.email || !user.email_confirmed_at) throw new ApiError("AUTH_INVALID", 401);
   const profile = await rpc<Profile | null>("identity", { actor: user.id, verified_email: user.email.toLowerCase() });
-  if (!profile) throw new ApiError("AUTH_INVALID", 401);
+  if (!profile || adminOnly && profile.role !== "admin") {
+    await auth("logout?scope=local", {}, tokens.access_token).catch(() => undefined);
+    throw new ApiError("AUTH_INVALID", 401);
+  }
   await rpc("record_login", { actor: user.id });
   const jar = await cookies();
   if (!jar.get(names.device)) jar.set(names.device, randomUUID(), { ...cookieOptions(), maxAge: 60 * 60 * 24 * 7 });

@@ -12,6 +12,7 @@ export class RequestError extends Error {
       CAMERA_UNAVAILABLE: "Live cameras are available while this assessment is open and camera viewing is enabled.",
       CAMERA_REQUIRED: "Reconnect your camera to continue. Your timer keeps running.",
       QUESTION_CLOSED: "The time for that question has ended.",
+      RATE_LIMITED: "Too many sign-in attempts. Try again in an hour.",
     } as Record<string, string>)[code] ?? "The request could not be completed. Try again.");
   }
 }

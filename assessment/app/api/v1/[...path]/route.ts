@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { answer, activity, configuration, email, invite, question, release, uuid } from "../../../../lib/validation";
-import { ApiError, rpc, service, session, setting, signOut, verify } from "../../../../lib/supabase";
+import { ApiError, passwordSignIn, rpc, service, session, setting, signOut, verify } from "../../../../lib/supabase";
 import { demoCandidateOrigin, demoEmails, demoRole } from "../../../../lib/demo";
 import { cameraAccess, requiredCamera } from "../../../../lib/camera";
 import { exportRows, importRows } from "../../../../lib/spreadsheets";
@@ -126,6 +126,14 @@ async function handle(request: Request, { params }: Params): Promise<Response> {
         const source = createHash("sha256").update(ip + ":" + setting("CRON_SECRET")).digest("hex");
         await rpc("signin", { target: target.email, source });
         return json({ accepted: true }, 202);
+      }
+      if (endpoint === "password" && method === "POST") {
+        const input = z.object({ email, password: z.string().min(1).max(200) }).parse(await body(request));
+        const trustedHeader = process.env.TRUSTED_CLIENT_IP_HEADER;
+        const ip = trustedHeader ? request.headers.get(trustedHeader)?.split(",")[0]?.trim() ?? "unknown" : "unknown";
+        const source = createHash("sha256").update(ip + ":" + setting("CRON_SECRET")).digest("hex");
+        if (!await rpc<boolean>("password_attempt", { target: input.email, source })) throw new ApiError("RATE_LIMITED", 429);
+        return json(await passwordSignIn(input.email, input.password));
       }
       if (endpoint === "callback" && method === "GET") {
         return new Response(null, { status: 303, headers: { ...headers, Location: "/confirm" } });

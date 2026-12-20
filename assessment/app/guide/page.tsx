@@ -46,7 +46,7 @@ export default function Guide() {
         <h2 id="join">Joining the exam</h2>
         <ol className="list">
           <li>Around 12:15 PM, open the sign-in link in your invitation email on your laptop. The link works once.
-            If it has expired, go to <a href="/">the sign-in page</a> and request a new link with the same email address.</li>
+            If it has expired, ask the AIASA coordinator to resend your invitation.</li>
           <li>Open <strong>AIASA Core Member Assessment</strong> and select <strong>View instructions</strong>.</li>
           <li>Select <strong>Share camera</strong>, allow camera access in your browser, and wait for <strong>Camera verified</strong>.</li>
           <li>Tick the declaration and select <strong>Start assessment</strong>. The exam opens in fullscreen.</li>
@@ -81,7 +81,7 @@ export default function Guide() {
         <p className="muted">If you have a problem on the day, contact the AIASA coordinator who sent your invitation.</p>
       </section>
 
-      <div><a className="button" href="/">Go to sign-in</a></div>
+      <div><a className="button secondary" href="/">Back to the exam overview</a></div>
     </main>
   </>;
 }

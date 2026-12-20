@@ -26,10 +26,8 @@ async function confirmLink(page: Page, link: string) {
 }
 async function magicLink(page: Page, email: string, requestLink = true) {
   if (requestLink) {
-    await page.goto("/");
-    await page.getByRole("textbox", { name: "Email address" }).fill(email);
-    await page.getByRole("button", { name: "Send sign-in link" }).click();
-    await expect(page.getByRole("status")).toContainText("If this address has access");
+    const response = await page.request.post("/api/v1/auth/request-link", { headers: { Origin: origin }, data: { email } });
+    expect(response.status()).toBe(202);
   }
   await jobs(page.request);
   const response = await page.request.get(sink + "/inbox?to=" + encodeURIComponent(email));
@@ -652,20 +650,44 @@ test("question uploads are private and enforce image format", async ({ browser }
   expect(invalid.status()).toBe(422);
 });
 
-test("mobile sign-in stays in the viewport and supports keyboard submission", async ({ browser, browserName }) => {
-  const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
-  await page.goto("/");
-  const email = page.getByRole("textbox", { name: "Email address" });
-  await expect(email).toBeVisible();
-  await email.focus();
-  await page.keyboard.type("keyboard@example.test");
-  await expect(email).toHaveValue("keyboard@example.test");
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  if (browserName !== "webkit") {
-    await page.keyboard.press("Tab");
-    await expect(page.getByRole("button", { name: "Send sign-in link" })).toBeFocused();
+test("only administrators sign in with a password, and the landing page has no sign-in form", async ({ browser, browserName }) => {
+  sql("delete from assessment.login_limits where scope like 'password-%'");
+  const service = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
+  const password = "Correct-Horse-" + tag;
+  const adminAddress = `password-admin-${tag}@example.test`;
+  const candidateAddress = `password-candidate-${tag}@example.test`;
+  for (const [address, role] of [[adminAddress, "admin"], [candidateAddress, "candidate"]]) {
+    const { data, error } = await service.auth.admin.createUser({ email: address, password, email_confirm: true });
+    if (error) throw error;
+    sql(`insert into assessment.profiles(id,email,full_name,role) values('${data.user.id}','${address}','Password ${role}','${role}')`);
   }
-  await page.keyboard.press("Enter");
-  await expect(page.getByText(/If this address has access/)).toBeVisible();
-  await page.close();
+  const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
+  try {
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "Use your invitation link" })).toBeVisible();
+    await expect(page.getByRole("textbox")).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    await page.goto("/admin-login");
+    const email = page.getByRole("textbox", { name: "Email address" });
+    const secret = page.getByLabel("Password");
+    await email.fill(candidateAddress); await secret.fill(password); await secret.press("Enter");
+    await expect(page.locator("p.alert")).toHaveText("Incorrect email or password.");
+    await email.fill(adminAddress); await secret.fill("wrong-" + password); await secret.press("Enter");
+    await expect(page.locator("p.alert")).toHaveText("Incorrect email or password.");
+    await email.fill(adminAddress); await secret.fill(password);
+    if (browserName !== "webkit") {
+      await email.focus(); await page.keyboard.press("Tab");
+      await expect(secret).toBeFocused();
+    }
+    await secret.press("Enter");
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    const attempt = () => page.request.post("/api/v1/auth/password", {
+      headers: { Origin: origin }, data: { email: `limit-${tag}@example.test`, password: "wrong" },
+    });
+    for (let count = 0; count < 10; count++) expect((await attempt()).status()).toBe(401);
+    expect((await attempt()).status()).toBe(429);
+  } finally { await page.close(); }
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { message, RequestError, send } from "../lib/client";
 import { demoCandidateLink, demoEmails, type DemoRole } from "../lib/demo";
 import { Admin } from "./admin";
@@ -21,7 +21,6 @@ export function Header({ children }: { children?: ReactNode }) {
 export function Portal({ demo }: { demo: DemoRole | null }) {
   const [profile, setProfile] = useState<Profile | null | undefined>();
   const [error, setError] = useState("");
-  const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -52,19 +51,9 @@ export function Portal({ demo }: { demo: DemoRole | null }) {
     finally { setBusy(false); }
   }
 
-  async function signIn(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    setBusy(true);
-    setError("");
-    try { await send("auth/request-link", { email: data.get("email") }); setSent(true); }
-    catch (failure) { setError(message(failure)); }
-    finally { setBusy(false); }
-  }
-
   async function logout() {
     setError("");
-    try { await send("auth/logout"); setProfile(null); setSent(false); }
+    try { await send("auth/logout"); setProfile(null); }
     catch (failure) { setError(message(failure)); }
   }
 
@@ -79,29 +68,21 @@ export function Portal({ demo }: { demo: DemoRole | null }) {
       {error && <div className="wrap"><p className="alert" role="alert">{error}</p></div>}
       {profile.role === "admin" ? <Admin demo={demo === "admin" && profile.email === demoEmails.admin} /> : <Candidate profile={profile} />}
     </> : <Landing>
-      <section className="auth-card card stack" aria-labelledby="sign-in-title">
-        <p className="eyebrow">Candidates and administrators</p>
-        <h2 id="sign-in-title" className="auth-title">{demo ? "Try the demo" : "Sign in"}</h2>
-        {profile === undefined ? <p role="status">Checking your session…</p> : <>
-          {demo && <div className="stack compact demo-entry">
-            <button type="button" onClick={openDemo} disabled={busy}>
-              {busy ? "Opening demo…" : demo === "admin" ? "Open admin demo" : "Open candidate demo"}
-            </button>
-            {demo === "admin" && <a href={demoCandidateLink} target="_blank" rel="noopener" className="button secondary">Open candidate demo</a>}
-          </div>}
-          {sent ? <>
-            <h3>Check your email</h3>
-            <p className="good" role="status">If this address has access, you’ll receive a secure sign-in link. Open the newest link to continue.</p>
-            <button type="button" className="secondary" onClick={() => setSent(false)}>Use another email</button>
-          </> : <form onSubmit={signIn} className="stack">
-            {demo && <h3>Sign in with email</h3>}
-            <p className="muted">Enter the email address your invitation was sent to. We’ll email you a secure sign-in link.</p>
-            <label>Email address<input name="email" type="email" autoComplete="email" required maxLength={254} /></label>
-            <button disabled={busy}>{busy ? "Requesting link…" : "Send sign-in link"}</button>
-          </form>}
-          {error && <p className="alert" role="alert">{error}</p>}
-          <p className="small muted">Invitations come from assessments@meetpass.live. Check your spam folder if you can’t find yours.</p>
-        </>}
+      <section className="auth-card card stack" aria-labelledby="join-title">
+        <p className="eyebrow">How to join</p>
+        <h2 id="join-title" className="auth-title">Use your invitation link</h2>
+        <ol className="list">
+          <li>Find the email from <strong>assessments@meetpass.live</strong>. Check spam if needed.</li>
+          <li>On exam day, open its <strong>Sign in to the assessment</strong> button on your laptop.</li>
+        </ol>
+        <p className="small muted">Link expired or missing? Ask the AIASA coordinator to resend your invitation.</p>
+        {demo && profile === null && <div className="stack compact demo-entry">
+          <button type="button" onClick={openDemo} disabled={busy}>
+            {busy ? "Opening demo…" : demo === "admin" ? "Open admin demo" : "Open candidate demo"}
+          </button>
+          {demo === "admin" && <a href={demoCandidateLink} target="_blank" rel="noopener" className="button secondary">Open candidate demo</a>}
+        </div>}
+        {error && <p className="alert" role="alert">{error}</p>}
       </section>
     </Landing>}
   </>;
