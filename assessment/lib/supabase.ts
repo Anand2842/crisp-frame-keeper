@@ -99,15 +99,12 @@ export async function session(allowRefresh = false, candidateOnly = false) {
   }
   // Candidates signed in by invitation link carry a session signed by this server (see linkSignIn).
   if (access?.startsWith("cs.")) {
-    const [, encoded, signature] = access.split(".");
-    const expected = sign("session", encoded ?? "");
-    const given = Buffer.from(signature ?? "", "base64url");
-    const claims = given.length === expected.length && timingSafeEqual(given, expected)
-      ? JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as { sub: string; email: string; exp: number } : null;
-    if (!claims || claims.exp * 1000 <= Date.now()) throw new ApiError("AUTH_REQUIRED", 401);
+    const claims = linkClaims(access);
+    if (!claims) throw new ApiError("AUTH_REQUIRED", 401);
+    // Candidate RPCs check the account themselves, so exam requests need no separate lookup.
+    if (candidateOnly) return { access, device, profile: { id: claims.sub, role: "candidate", email: claims.email } as Profile };
     const profile = await rpc<Profile | null>("identity", { actor: claims.sub, verified_email: claims.email });
     if (!profile) throw new ApiError("FORBIDDEN", 403);
-    cacheCandidate(access, profile);
     return { access, profile, device };
   }
   let user = access ? await auth<AuthUser>("user", undefined, access).catch((error: unknown) => {
@@ -141,6 +138,14 @@ export function invitationKey(email: string) {
   const address = email.toLowerCase();
   return Buffer.from(address).toString("base64url") + "." + sign("invitation", address).toString("base64url");
 }
+function linkClaims(access: string) {
+  const [, encoded, signature] = access.split(".");
+  const expected = sign("session", encoded ?? "");
+  const given = Buffer.from(signature ?? "", "base64url");
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+  const claims = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as { sub: string; email: string; exp: number };
+  return claims.exp * 1000 > Date.now() ? claims : null;
+}
 export async function linkSignIn(key: string) {
   const [encoded, signature] = key.split(".");
   const email = Buffer.from(encoded ?? "", "base64url").toString("utf8");
@@ -148,20 +153,23 @@ export async function linkSignIn(key: string) {
   const given = Buffer.from(signature ?? "", "base64url");
   if (!email.includes("@") || given.length !== expected.length || !timingSafeEqual(given, expected))
     throw new ApiError("AUTH_INVALID", 401);
-  // Supabase limits link verifications per server address, which a whole class signing in at once exceeds.
-  // The admin API only looks the account up; the session itself is signed here.
-  const link = await service<AuthUser & { user?: AuthUser }>("/auth/v1/admin/generate_link", { type: "magiclink", email });
-  const userId = link.user?.id ?? link.id;
-  if (!userId) throw new ApiError("AUTH_INVALID", 401);
-  const profile = await rpc<Profile | null>("identity", { actor: userId, verified_email: email.toLowerCase() });
-  if (!profile || profile.role !== "candidate") throw new ApiError("AUTH_INVALID", 401);
-  await rpc("record_login", { actor: userId });
-  // Every browser opening this link shares one device identity, so the exam continues on the newest browser.
-  const hex = sign("device", email).toString("hex");
-  const device = [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20, 32)].join("-");
-  const lifetime = 60 * 60 * 6;
-  const claims = Buffer.from(JSON.stringify({ sub: userId, email: email.toLowerCase(), exp: Math.floor(Date.now() / 1000) + lifetime })).toString("base64url");
   const jar = await cookies();
+  const address = email.toLowerCase();
+  // Each browser has its own device identity, and the newest one takes over a running exam. Signing in again keeps it.
+  const access = jar.get(names.access)?.value;
+  const known = access?.startsWith("cs.") && linkClaims(access)?.email === address ? jar.get(names.device)?.value : undefined;
+  const device = known ?? randomUUID();
+  let profile = await rpc<Profile | null>("link_signin", { target_email: address, device });
+  if (!profile) {
+    // First sign-in: create the account. Supabase's own link verification is rate limited per server address, so it is not used.
+    const link = await service<AuthUser & { user?: AuthUser }>("/auth/v1/admin/generate_link", { type: "magiclink", email: address });
+    const userId = link.user?.id ?? link.id;
+    if (!userId || !await rpc<Profile | null>("identity", { actor: userId, verified_email: address })) throw new ApiError("AUTH_INVALID", 401);
+    profile = await rpc<Profile | null>("link_signin", { target_email: address, device });
+  }
+  if (!profile) throw new ApiError("AUTH_INVALID", 401);
+  const lifetime = 60 * 60 * 6;
+  const claims = Buffer.from(JSON.stringify({ sub: profile.id, email: address, exp: Math.floor(Date.now() / 1000) + lifetime })).toString("base64url");
   jar.set(names.device, device, { ...cookieOptions(), maxAge: 60 * 60 * 24 * 7 });
   jar.set(names.access, "cs." + claims + "." + sign("session", claims).toString("base64url"), { ...cookieOptions(), maxAge: lifetime });
   jar.set(names.refresh, "", { ...cookieOptions(), maxAge: 0 });

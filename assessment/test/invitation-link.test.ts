@@ -14,32 +14,55 @@ process.env.APP_ORIGIN = "https://exam.example.test";
 
 const { invitationKey, linkSignIn, session } = await import("../lib/supabase");
 
-beforeEach(() => {
+let known = true;
+beforeEach(async () => {
+  calls.length = 0;
+  known = true;
+  const { cookies } = await import("next/headers");
+  const jar = await cookies();
+  for (const name of ["assessment_access", "assessment_device"]) jar.set(name, "");
   calls.length = 0;
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     const path = new URL(url).pathname + new URL(url).search;
     calls.push(path);
-    if (path.endsWith("/generate_link")) return Response.json({ id: "u1", email: "candidate@example.test", properties: { hashed_token: "hashed-token-value" } });
-    if (path.endsWith("/verify")) return Response.json({ access_token: "access", refresh_token: "refresh", expires_in: 3600,
-      user: { id: "u1", email: "candidate@example.test", email_confirmed_at: "2026-12-20" } });
-    if (path.endsWith("assessment_identity")) return Response.json({ id: "u1", role: "candidate", email: "candidate@example.test" });
+    const profile = { id: "u1", role: "candidate", email: "candidate@example.test" };
+    if (path.endsWith("/generate_link")) return Response.json({ id: "u1", email: "candidate@example.test" });
+    if (path.endsWith("assessment_identity")) { known = true; return Response.json(profile); }
+    if (path.endsWith("assessment_link_signin")) return Response.json(known ? profile : null);
     return Response.json({});
   }));
 });
+const requests = () => calls.filter((call) => call.startsWith("/"));
+const devices = () => calls.filter((call) => call.startsWith("cookie:assessment_device=") && !call.endsWith("="));
 
-test("the same invitation link signs in every time, on one device identity, without Supabase verify", async () => {
+test("a returning candidate signs in with one database call and keeps this browser's device", async () => {
   const key = invitationKey("Candidate@Example.test");
   expect(key).toBe(invitationKey("candidate@example.test"));
   await linkSignIn(key);
-  const firstDevice = calls.find((call) => call.startsWith("cookie:assessment_device="));
   await linkSignIn(key);
-  const devices = calls.filter((call) => call.startsWith("cookie:assessment_device="));
-  expect(devices).toEqual([firstDevice, firstDevice]);
-  expect(firstDevice).toMatch(/=[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/);
-  expect(calls.filter((call) => call === "/auth/v1/verify")).toHaveLength(0);
-  const access = calls.filter((call) => call.startsWith("cookie:assessment_access=")).at(-1)!.split("=")[1];
-  expect(access.startsWith("cs.")).toBe(true);
-  await expect(session(false, true)).resolves.toMatchObject({ profile: { id: "u1" } });
+  expect(requests()).toEqual(["/rest/v1/rpc/assessment_link_signin", "/rest/v1/rpc/assessment_link_signin"]);
+  expect(devices()).toHaveLength(2);
+  expect(devices()[0]).toBe(devices()[1]);
+  calls.length = 0;
+  await expect(session(false, true)).resolves.toMatchObject({ profile: { id: "u1", role: "candidate" } });
+  expect(requests()).toEqual([]);
+});
+
+test("another browser gets a different device, so it can take over the exam", async () => {
+  const { cookies } = await import("next/headers");
+  await linkSignIn(invitationKey("candidate@example.test"));
+  const jar = await cookies();
+  jar.set("assessment_access", "");
+  await linkSignIn(invitationKey("candidate@example.test"));
+  expect(devices()).toHaveLength(2);
+  expect(devices()[0]).not.toBe(devices()[1]);
+});
+
+test("a first sign-in creates the account without Supabase's rate-limited verification", async () => {
+  known = false;
+  await linkSignIn(invitationKey("candidate@example.test"));
+  expect(requests()).toEqual(["/rest/v1/rpc/assessment_link_signin", "/auth/v1/admin/generate_link",
+    "/rest/v1/rpc/assessment_identity", "/rest/v1/rpc/assessment_link_signin"]);
 });
 
 test("a server-signed session that was altered is refused", async () => {
@@ -56,6 +79,7 @@ test("a server-signed session that was altered is refused", async () => {
 test("a tampered or forged link is refused before any account is touched", async () => {
   const key = invitationKey("candidate@example.test");
   const forged = Buffer.from("someone@example.test").toString("base64url") + "." + key.split(".")[1];
+  calls.length = 0;
   await expect(linkSignIn(forged)).rejects.toMatchObject({ code: "AUTH_INVALID" });
   await expect(linkSignIn(key.slice(0, -2) + "AA")).rejects.toMatchObject({ code: "AUTH_INVALID" });
   expect(calls).toEqual([]);

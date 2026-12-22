@@ -24,7 +24,7 @@ function cachedCamera(key: string, load: () => Promise<{ state: string; leaseMs?
   const value = load();
   const entry = { until: now + 6000, at: now, value };
   cameraCache.set(key, entry);
-  value.then((v) => { entry.until = v.state === "verified" && v.leaseMs ? now + Math.min(20000, v.leaseMs - 3000) : now + 6000; },
+  value.then((v) => { entry.until = v.state === "verified" && v.leaseMs ? now + v.leaseMs - 3000 : now + 2000; },
     () => { if (cameraCache.get(key) === entry) cameraCache.delete(key); });
   return value;
 }

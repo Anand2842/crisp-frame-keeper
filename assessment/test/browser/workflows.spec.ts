@@ -33,10 +33,17 @@ async function magicLink(page: Page, email: string, requestLink = true) {
   const response = await page.request.get(sink + "/inbox?to=" + encodeURIComponent(email));
   const emails = await response.json() as { text: string }[];
   expect(emails.length, `email for ${email}`).toBeGreaterThan(0);
-  const link = emails.at(-1)!.text.match(/http:\/\/localhost:3000\/confirm#token=[\w-]+/)?.[0];
+  const link = emails.at(-1)!.text.match(/http:\/\/localhost:3000\/confirm#key=[\w.-]+/)?.[0];
   expect(link).toBeTruthy();
   await confirmLink(page, link!);
   return link!;
+}
+// Signs in again in the same browser without leaving the current page.
+async function rejoin(page: Page, email: string) {
+  const key = Buffer.from(email).toString("base64url") + "." + createHmac("sha256", Buffer.from(process.env.EMAIL_JOB_KEY!, "base64"))
+    .update("invitation:" + email).digest("base64url");
+  const response = await page.request.post("/api/v1/auth/callback", { headers: { Origin: origin }, data: { key } });
+  expect(response.ok(), await response.text()).toBeTruthy();
 }
 async function api<T>(page: Page, path: string, data?: unknown, method = data === undefined ? "GET" : "POST") {
   const response = await page.request.fetch("/api/v1/" + path, { method, data, headers: { Origin: origin } });
@@ -66,21 +73,23 @@ async function makeTest(admin: Page, mode: "one" | "all", size: number,
 }
 
 let admin: Page;
-let adminLink: string;
 test.beforeAll(async ({ browser }) => {
   if (process.env.SUPABASE_URL !== url || !process.env.SUPABASE_SERVICE_ROLE_KEY || !process.env.CRON_SECRET) {
     throw new Error("Browser tests require the dedicated local Supabase stack and assessment/.env.local.");
   }
   const service = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
-  const { data, error } = await service.auth.admin.createUser({ email: adminEmail, email_confirm: true });
+  const { data, error } = await service.auth.admin.createUser({ email: adminEmail, password: "Admin-" + tag, email_confirm: true });
   if (error) throw error;
   sql(`insert into assessment.profiles(id,email,full_name,role) values('${data.user.id}','${adminEmail}','Local Administrator','admin')`);
   admin = await browser.newPage();
-  adminLink = await magicLink(admin, adminEmail);
+  sql("delete from assessment.login_limits where scope like 'password-%'");
+  const signedIn = await admin.request.post("/api/v1/auth/password", { headers: { Origin: origin }, data: { email: adminEmail, password: "Admin-" + tag } });
+  expect(signedIn.ok(), await signedIn.text()).toBeTruthy();
+  await admin.goto("/");
 });
 test.afterAll(async () => { await admin?.close(); });
 
-test("foundation separates roles and consumes a magic link once", async ({ browser }) => {
+test("foundation separates roles and refuses forged or administrator links", async ({ browser }) => {
   const incognito = await browser.newPage();
   const unauthorized = await incognito.request.get("/api/v1/admin/tests");
   expect(unauthorized.status()).toBe(401);
@@ -88,9 +97,11 @@ test("foundation separates roles and consumes a magic link once", async ({ brows
     headers: { Origin: "https://other.example" }, data: { email: adminEmail },
   });
   expect(crossSite.status()).toBe(403);
-  await incognito.goto(adminLink);
-  await incognito.getByRole("button", { name: "Continue to AIASA Assessments" }).click();
-  await expect(incognito.getByText("This sign-in link has expired or has already been used.")).toContainText("expired or has already been used");
+  for (const signature of ["A".repeat(43), createHmac("sha256", Buffer.from(process.env.EMAIL_JOB_KEY!, "base64")).update("invitation:" + adminEmail).digest("base64url")]) {
+    const link = await incognito.request.post("/api/v1/auth/callback", { headers: { Origin: origin },
+      data: { key: Buffer.from(adminEmail).toString("base64url") + "." + signature } });
+    expect(link.status()).toBe(401);
+  }
   await expect(admin.getByRole("heading", { name: "Overview" })).toBeVisible();
   await incognito.close();
 });
@@ -123,10 +134,8 @@ async function invitedCandidate(browser: Browser, assessmentId: string, suffix: 
   const page = await context.newPage();
   if (useInbox) await magicLink(page, email, false);
   else {
-    const service = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY!, { auth: { persistSession: false } });
-    const link = await service.auth.admin.generateLink({ type: "magiclink", email });
-    if (link.error) throw link.error;
-    await confirmLink(page, `${origin}/confirm#token=${encodeURIComponent(link.data.properties.hashed_token)}`);
+    await rejoin(page, email);
+    await page.goto("/");
   }
   const forbidden = await page.request.get("/api/v1/admin/tests");
   expect(forbidden.status()).toBe(403);
@@ -208,8 +217,11 @@ test("40-question one-by-one exam recovers offline and updates admin live", asyn
   expect(stale.status()).toBe(409);
   const other = await browser.newPage();
   await magicLink(other, email);
-  const locked = await other.request.get(`/api/v1/candidate/attempts/${attempt}`);
-  expect(locked.status()).toBe(409);
+  expect((await other.request.get(`/api/v1/candidate/attempts/${attempt}`)).status()).toBe(200);
+  const replaced = await page.request.get(`/api/v1/candidate/attempts/${attempt}`);
+  expect((await replaced.json()).error.code).toBe("SESSION_CONFLICT");
+  await rejoin(page, email);
+  expect((await other.request.get(`/api/v1/candidate/attempts/${attempt}`)).status()).toBe(409);
   await other.close();
   const previous = await page.request.get(`/api/v1/candidate/results/${attempt}`);
   expect(previous.status()).toBe(404);
@@ -402,9 +414,11 @@ test.describe("live cameras", () => {
       const other = await browser.newPage();
       try {
         await magicLink(other, email);
-        const denied = await other.request.post(`/api/v1/${camera}`, { headers: { Origin: origin } });
+        const denied = await page.request.post(`/api/v1/${camera}`, { headers: { Origin: origin } });
         expect((await denied.json()).error.code).toBe("SESSION_CONFLICT");
       } finally { await other.close(); }
+      await rejoin(page, email);
+      await expect(question).toBeVisible({ timeout: 20000 });
 
       await page.route(`**/api/v1/${camera}`, (route) => route.request().method() === "PUT" ? route.abort() : route.continue());
       await expect(page.getByRole("heading", { name: "Questions locked", exact: true })).toBeVisible();
@@ -503,7 +517,7 @@ test.describe("live cameras", () => {
       await expect(expiry.page.getByRole("heading", { name: "Questions locked" })).toBeVisible();
       const [{ attempt: expired }] = await api<Array<{ attempt: string }>>(expiry.page, "candidate/tests");
       sql(`update assessment.test_attempts set expires_at=now()-interval '1 second' where id='${expired}'`);
-      await expect(expiry.page.getByRole("heading", { name: "Submission confirmed" })).toBeVisible({ timeout: 20000 });
+      await expect(expiry.page.getByRole("heading", { name: "Submission confirmed" })).toBeVisible({ timeout: 40000 });
       expect(sql(`select status || ':' || (result->>'score') from assessment.test_attempts where id='${expired}'`)).toBe("expired:1");
     } finally { await Promise.all([before, during, expiry].map(({ context }) => context.close())); }
   });
@@ -615,7 +629,7 @@ test("bulk invitations deduplicate and revocation survives a previously sent lin
     expect(sql(`select status from assessment.test_invitations where id='${rows[0].id}'`)).toBe("delivered");
     expect(sql(`select count(*) from assessment.notification_logs where event_id='${event}'`)).toBe("1");
   }
-  const link = inbox[0]?.text.match(/http:\/\/localhost:3000\/confirm#token=[\w-]+/)?.[0];
+  const link = inbox[0]?.text.match(/http:\/\/localhost:3000\/confirm#key=[\w.-]+/)?.[0];
   expect(link).toBeTruthy();
   const duplicate = await api<Array<{ queued: boolean }>>(admin, "admin/invitations", {
     testId: assessment.id, candidates: [{ name: "Revoked applicant", email: revokedEmail.toUpperCase() }],

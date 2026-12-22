@@ -10,7 +10,6 @@ const paths: Record<string, ReactNode> = {
   forward: <path d="M5 12h14M13 6l6 6-6 6" />,
   check: <path d="M20 6 9 17l-5-5" />,
   laptop: <><rect x="4" y="4.5" width="16" height="11" rx="1.5" /><path d="M2 19.5h20" /></>,
-  camera: <><path d="m22 8-6 4 6 4V8Z" /><rect x="2" y="6" width="14" height="12" rx="2" /></>,
   browser: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M7 6.5h.01M10 6.5h.01" /></>,
   phone: <><rect x="7" y="2.5" width="10" height="19" rx="2" /><path d="M11 18.5h2" /></>,
   ai: <><path d="M12 3v2M12 19v2M3 12h2M19 12h2" /><rect x="6.5" y="6.5" width="11" height="11" rx="2" /><path d="M10 14.5l1.2-5h1.6l1.2 5M10.4 13h3.2" /></>,
@@ -30,7 +29,7 @@ const facts: Array<[string, string, string]> = [
   ["forward", "No going back", "Answer before the timer ends"],
   ["check", "No negative marking", "Every answer counts"],
 ];
-const bring: Array<[string, string]> = [["laptop", "Laptop or desktop"], ["camera", "Webcam on"], ["browser", "Chrome, Edge or Firefox"]];
+const bring: Array<[string, string]> = [["laptop", "Laptop or desktop"], ["browser", "Chrome, Edge or Firefox"]];
 const banned: Array<[string, string]> = [["phone", "Phones"], ["ai", "AI tools"], ["people", "Help from others"], ["window", "Leaving the window"]];
 
 export function Landing({ children }: { children: ReactNode }) {

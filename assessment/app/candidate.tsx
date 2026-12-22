@@ -455,7 +455,7 @@ function Exam({ attempt, profile, questions: loaded, locked, loadError, onCamera
       finally { closing.current = false; }
     }
     const timer = setInterval(() => { void tick(); }, 1000);
-    const pulse = setInterval(() => { void heartbeat(); }, 15_000);
+    const pulse = setInterval(() => { void heartbeat(); }, 30_000);
     window.addEventListener("online", connected);
     window.addEventListener("offline", disconnected);
     window.addEventListener("beforeunload", warn);
@@ -486,9 +486,10 @@ function Exam({ attempt, profile, questions: loaded, locked, loadError, onCamera
   }, [attempt.expiresAt, attempt.test.requireCamera, path, flush, persist, onTimeUp, timed, seconds]);
 
   useEffect(() => {
-    if (!visible || !connection || locked) return;
+    // Timed questions: the server records the view when it serves the next question.
+    if (!visible || !connection || locked || timed) return;
     void send(path + "/activity", { type: "question.viewed", questionId: visible.id }).catch(() => undefined);
-  }, [visible, path, connection, locked]);
+  }, [visible, path, connection, locked, timed]);
 
   useEffect(() => {
     if (attempt.test.mode !== "all") return;
