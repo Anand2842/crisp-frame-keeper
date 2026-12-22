@@ -97,6 +97,19 @@ export async function session(allowRefresh = false, candidateOnly = false) {
     const cached = candidateIdentity.get(access);
     if (cached && cached.until > Date.now()) return { access, profile: cached.profile, device };
   }
+  // Candidates signed in by invitation link carry a session signed by this server (see linkSignIn).
+  if (access?.startsWith("cs.")) {
+    const [, encoded, signature] = access.split(".");
+    const expected = sign("session", encoded ?? "");
+    const given = Buffer.from(signature ?? "", "base64url");
+    const claims = given.length === expected.length && timingSafeEqual(given, expected)
+      ? JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as { sub: string; email: string; exp: number } : null;
+    if (!claims || claims.exp * 1000 <= Date.now()) throw new ApiError("AUTH_REQUIRED", 401);
+    const profile = await rpc<Profile | null>("identity", { actor: claims.sub, verified_email: claims.email });
+    if (!profile) throw new ApiError("FORBIDDEN", 403);
+    cacheCandidate(access, profile);
+    return { access, profile, device };
+  }
   let user = access ? await auth<AuthUser>("user", undefined, access).catch((error: unknown) => {
     if (error instanceof ApiError && error.status === 401) return undefined;
     throw error;
@@ -135,22 +148,23 @@ export async function linkSignIn(key: string) {
   const given = Buffer.from(signature ?? "", "base64url");
   if (!email.includes("@") || given.length !== expected.length || !timingSafeEqual(given, expected))
     throw new ApiError("AUTH_INVALID", 401);
-  const link = await service<{ hashed_token?: string; properties?: { hashed_token?: string } }>(
-    "/auth/v1/admin/generate_link", { type: "magiclink", email });
-  const token = link.hashed_token ?? link.properties?.hashed_token;
-  if (!token) throw new ApiError("AUTH_INVALID", 401);
-  const tokens = await auth<AuthTokens & { user: AuthUser }>("verify", { token_hash: token, type: "email" });
+  // Supabase limits link verifications per server address, which a whole class signing in at once exceeds.
+  // The admin API only looks the account up; the session itself is signed here.
+  const link = await service<AuthUser & { user?: AuthUser }>("/auth/v1/admin/generate_link", { type: "magiclink", email });
+  const userId = link.user?.id ?? link.id;
+  if (!userId) throw new ApiError("AUTH_INVALID", 401);
+  const profile = await rpc<Profile | null>("identity", { actor: userId, verified_email: email.toLowerCase() });
+  if (!profile || profile.role !== "candidate") throw new ApiError("AUTH_INVALID", 401);
+  await rpc("record_login", { actor: userId });
   // Every browser opening this link shares one device identity, so the exam continues on the newest browser.
   const hex = sign("device", email).toString("hex");
   const device = [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20, 32)].join("-");
-  const profile = await establish(tokens, false, device);
-  if (profile.role !== "candidate") {
-    await auth("logout?scope=local", {}, tokens.access_token).catch(() => undefined);
-    await signOut();
-    throw new ApiError("AUTH_INVALID", 401);
-  }
-  // End this candidate's other sessions so the browser used before is signed out.
-  await auth("logout?scope=others", {}, tokens.access_token).catch(() => undefined);
+  const lifetime = 60 * 60 * 6;
+  const claims = Buffer.from(JSON.stringify({ sub: userId, email: email.toLowerCase(), exp: Math.floor(Date.now() / 1000) + lifetime })).toString("base64url");
+  const jar = await cookies();
+  jar.set(names.device, device, { ...cookieOptions(), maxAge: 60 * 60 * 24 * 7 });
+  jar.set(names.access, "cs." + claims + "." + sign("session", claims).toString("base64url"), { ...cookieOptions(), maxAge: lifetime });
+  jar.set(names.refresh, "", { ...cookieOptions(), maxAge: 0 });
   return profile;
 }
 
