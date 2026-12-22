@@ -14,6 +14,20 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 const headers = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
 const json = (data: unknown, status = 200) => Response.json({ data }, { status, headers });
+// Camera checks poll every few seconds per candidate; answer repeats from memory so they don't all reach the database.
+const cameraCache = new Map<string, { until: number; at: number; value: Promise<{ state: string; leaseMs?: number }> }>();
+function cachedCamera(key: string, load: () => Promise<{ state: string; leaseMs?: number }>) {
+  const now = Date.now();
+  const hit = cameraCache.get(key);
+  if (hit && hit.until > now) return hit.value.then((v) => v.leaseMs === undefined ? v : { ...v, leaseMs: v.leaseMs - (now - hit.at) });
+  if (cameraCache.size > 5000) for (const [k, v] of cameraCache) if (v.until <= now) cameraCache.delete(k);
+  const value = load();
+  const entry = { until: now + 6000, at: now, value };
+  cameraCache.set(key, entry);
+  value.then((v) => { entry.until = v.state === "verified" && v.leaseMs ? now + Math.min(20000, v.leaseMs - 3000) : now + 6000; },
+    () => { if (cameraCache.get(key) === entry) cameraCache.delete(key); });
+  return value;
+}
 const routes = {
   admin: new Map([
     ["GET overview", "overview"], ["GET tests", "tests"], ["POST tests", "create"], ["GET tests/*", "test"], ["PATCH tests/*", "update"],
@@ -156,6 +170,14 @@ async function handle(request: Request, { params }: Params): Promise<Response> {
     if (area !== "admin" && area !== "candidate") throw new ApiError("NOT_FOUND", 404);
     const action = routes[area].get(method + " " + segments.map((segment) => uuid.safeParse(segment).success ? "*" : segment).join("/"));
     if (!action) throw new ApiError("NOT_FOUND", 404);
+    if (area === "candidate" && (action === "camera_state" || action === "camera_check")) {
+      const key = createHash("sha256").update(method + " " + endpoint + " " + (request.headers.get("cookie") ?? "")).digest("hex");
+      return json(await cachedCamera(key, async () => {
+        const { profile, device } = await session(false, true);
+        if (profile.role !== area) throw new ApiError("FORBIDDEN", 403);
+        return requiredCamera(profile.id, device, uuid.parse(segments[1]), action === "camera_state" ? "state" : "check") as Promise<{ state: string; leaseMs?: number }>;
+      }));
+    }
     const { profile, device } = await session(false, area === "candidate");
     if (profile.role !== area) throw new ApiError("FORBIDDEN", 403);
     if (action === "camera") return json(await cameraAccess(profile.id, device, area, uuid.parse(segments[1])));

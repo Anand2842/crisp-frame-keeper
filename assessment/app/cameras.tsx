@@ -80,7 +80,7 @@ export function ShareCamera({ path, ended, onState }: {
         clearTimeout(expiration);
         report("waiting");
       }
-      check = setTimeout(verify, 4000);
+      check = setTimeout(verify, 15000);
     }
     void verify();
     return () => { cancelled = true; clearTimeout(check); clearTimeout(expiration); };
